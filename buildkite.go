@@ -178,7 +178,7 @@ func WithRateLimitNotify(fn RateLimitNotify) ClientOpt {
 // Defaults to DefaultMaxRetries (3). Use 0 to disable retries entirely.
 //
 // There is no internal wall-clock time limit. With a high retry count and a
-// server consistently returning RateLimit-Reset: 120, Do() can block for many
+// server consistently reporting a 120-second reset, Do() can block for many
 // minutes. Callers should set a context deadline to bound total wait time.
 //
 // All HTTP methods are retried, including POST, PUT, and DELETE, provided the
@@ -432,22 +432,48 @@ func (r *Response) populatePageValues() {
 	}
 }
 
-// retryDelay returns how long to wait before the next attempt after a 429.
-// RateLimit-Reset is interpreted as delta-seconds per the Buildkite API spec.
-// Falls back to capped exponential backoff when the header is absent or invalid.
-// A random jitter of up to 1 second is added on all paths to spread out
-// concurrent clients that receive the same reset time.
-func retryDelay(resp *http.Response, attempt int) time.Duration {
-	if s := resp.Header.Get("RateLimit-Reset"); s != "" {
-		if secs, err := strconv.Atoi(s); err == nil && secs >= 0 {
-			if secs > 120 {
-				secs = 120
+// rateLimitReset reads the server's retry hint in seconds. Only call it on an
+// intermediate 429: it consumes part of the body, which Do drains and discards.
+func rateLimitReset(resp *http.Response) (int, bool) {
+	parseSeconds := func(s string) (int, bool) {
+		secs, err := strconv.Atoi(s)
+		return secs, err == nil && secs >= 0
+	}
+
+	var rejection struct {
+		Scope string          `json:"scope"`
+		Reset json.RawMessage `json:"reset"`
+	}
+	// Bound JSON parsing even if an intermediary returns a large error page.
+	if resp.Body == nil || json.NewDecoder(io.LimitReader(resp.Body, 8<<10)).Decode(&rejection) != nil || rejection.Scope == "" {
+		// Older or non-Buildkite 429s may not identify the rejecting scope.
+		return parseSeconds(resp.Header.Get("RateLimit-Reset"))
+	}
+	if secs, ok := parseSeconds(string(rejection.Reset)); ok {
+		return secs, true
+	}
+
+	// A 429 can carry headers for several buckets; only the body's scope
+	// identifies the one that rejected the request.
+	for name := range resp.Header {
+		prefix, ok := strings.CutSuffix(strings.ToLower(name), "-scope")
+		if ok && (prefix == "ratelimit" || strings.HasPrefix(prefix, "ratelimit-")) && resp.Header.Get(name) == rejection.Scope {
+			if secs, ok := parseSeconds(resp.Header.Get(prefix + "-Reset")); ok {
+				return secs, true
 			}
-			// 500ms buffer ensures we don't hit the API again in the same window
-			// when the server sends RateLimit-Reset: 0.
-			//nolint:gosec // G404: jitter for retry backoff, not cryptographic
-			return time.Duration(secs)*time.Second + 500*time.Millisecond + time.Duration(rand.N(time.Second))
 		}
+	}
+	return parseSeconds(resp.Header.Get("Retry-After"))
+}
+
+// retryDelay uses a server retry hint or capped exponential backoff, adding up
+// to 1 second of jitter to spread out concurrent retries.
+func retryDelay(resp *http.Response, attempt int) time.Duration {
+	if secs, ok := rateLimitReset(resp); ok {
+		// The 500ms buffer avoids immediately retrying in the same window when
+		// a reset rounds down to zero.
+		//nolint:gosec // G404: jitter for retry backoff, not cryptographic
+		return time.Duration(min(secs, 120))*time.Second + 500*time.Millisecond + time.Duration(rand.N(time.Second))
 	}
 	// Cap the shift to prevent int64 overflow at high attempt counts.
 	shift := attempt
@@ -470,9 +496,8 @@ func retryDelay(resp *http.Response, attempt int) time.Duration {
 func (c *Client) Do(req *http.Request, v any) (*Response, error) {
 	var resp *http.Response
 
-	// roko requires a strategy, but the real delay is always driven by the
-	// server response (RateLimit-Reset header or exponential fallback), so
-	// Constant(0) is a required placeholder that is always overridden.
+	// roko requires a strategy, but retryDelay sets each interval explicitly.
+	// Constant(0) is just a placeholder.
 	retrierOpts := []roko.RetrierOpt{
 		roko.WithMaxAttempts(c.maxRetries + 1),
 		roko.WithStrategy(roko.Constant(0)),
