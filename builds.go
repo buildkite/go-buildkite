@@ -77,6 +77,11 @@ type PullRequest struct {
 	Repository string `json:"repository,omitempty"`
 }
 
+// MergeQueue contains the recorded target branch, not the temporary build branch.
+type MergeQueue struct {
+	BaseBranch string `json:"base_branch"`
+}
+
 type TriggeredFrom struct {
 	BuildID           string `json:"build_id,omitempty"`
 	BuildNumber       int    `json:"build_number,omitempty"`
@@ -137,6 +142,13 @@ type Build struct {
 
 	// the pull request this build is associated with
 	PullRequest *PullRequest `json:"pull_request,omitempty"`
+
+	// Nil when no queue context was recorded, including some push-triggered queue builds.
+	MergeQueue *MergeQueue `json:"merge_queue,omitempty"`
+
+	// Buildkite's cancellation reason, if recorded. "merge_group_destroyed"
+	// describes the build cancellation, not GitHub's merge-group outcome.
+	CancelReason *string `json:"cancel_reason,omitempty"`
 
 	// the build that this build is triggered from
 	// https://buildkite.com/docs/pipelines/trigger-step
