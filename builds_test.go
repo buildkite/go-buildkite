@@ -626,7 +626,12 @@ func TestBuildsService_ListByPipeline(t *testing.T) {
 
 	server.HandleFunc("/v2/organizations/my-great-org/pipelines/sup-keith/builds", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, "GET")
-		_, _ = fmt.Fprint(w, `[{"id":"123"},{"id":"1234"}]`)
+		_, _ = fmt.Fprint(w, `[
+			{"id":"123","branch":"gh-readonly-queue/main/pr-42-abcdef","merge_queue":{"base_branch":"main"},"cancel_reason":"merge_group_destroyed"},
+			{"id":"1234","branch":"gh-readonly-queue/main/pr-43-fedcba","merge_queue":null,"cancel_reason":null},
+			{"id":"12345","cancel_reason":"user_canceled_via_api"},
+			{"id":"123456"}
+		]`)
 	})
 
 	builds, _, err := client.Builds.ListByPipeline(context.Background(), "my-great-org", "sup-keith", nil)
@@ -634,7 +639,14 @@ func TestBuildsService_ListByPipeline(t *testing.T) {
 		t.Errorf("Builds.List returned error: %v", err)
 	}
 
-	want := []Build{{ID: "123"}, {ID: "1234"}}
+	mergeGroupDestroyed := "merge_group_destroyed"
+	userCanceledViaAPI := "user_canceled_via_api"
+	want := []Build{
+		{ID: "123", Branch: "gh-readonly-queue/main/pr-42-abcdef", MergeQueue: &MergeQueue{BaseBranch: "main"}, CancelReason: &mergeGroupDestroyed},
+		{ID: "1234", Branch: "gh-readonly-queue/main/pr-43-fedcba"},
+		{ID: "12345", CancelReason: &userCanceledViaAPI},
+		{ID: "123456"},
+	}
 	if diff := cmp.Diff(builds, want); diff != "" {
 		t.Errorf("Builds.List diff: (-got +want)\n%s", diff)
 	}
