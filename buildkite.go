@@ -446,6 +446,22 @@ func rateLimitReset(resp *http.Response) (int, bool) {
 	}
 	// Bound JSON parsing even if an intermediary returns a large error page.
 	if resp.Body == nil || json.NewDecoder(io.LimitReader(resp.Body, 8<<10)).Decode(&rejection) != nil || rejection.Scope == "" {
+		// Bodyless 429s (such as HEAD responses) still warn on exhausted
+		// buckets. Wait for the longest reset among those buckets.
+		warned, longest := false, -1
+		for name := range resp.Header {
+			prefix, ok := strings.CutSuffix(strings.ToLower(name), "-warning")
+			if !ok || (prefix != "ratelimit" && !strings.HasPrefix(prefix, "ratelimit-")) {
+				continue
+			}
+			warned = true
+			if secs, ok := parseSeconds(resp.Header.Get(prefix + "-Reset")); ok {
+				longest = max(longest, secs)
+			}
+		}
+		if warned {
+			return longest, longest >= 0
+		}
 		// Older or non-Buildkite 429s may not identify the rejecting scope.
 		return parseSeconds(resp.Header.Get("RateLimit-Reset"))
 	}
@@ -463,7 +479,7 @@ func rateLimitReset(resp *http.Response) (int, bool) {
 			}
 		}
 	}
-	return parseSeconds(resp.Header.Get("Retry-After"))
+	return 0, false
 }
 
 // retryDelay uses a server retry hint or capped exponential backoff, adding up

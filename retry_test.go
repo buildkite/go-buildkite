@@ -334,6 +334,7 @@ func TestDo_ExhaustedRetries_ReturnsFinal429AsErrorResponse(t *testing.T) {
 func TestDo_RetriesOnRejectingScopeReset(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
+		method  string
 		body    string
 		headers map[string]string
 		wantMin time.Duration
@@ -342,6 +343,11 @@ func TestDo_RetriesOnRejectingScopeReset(t *testing.T) {
 			name:    "caller reset from body takes precedence over both headers",
 			body:    `{"scope":"rest_user","reset":18}`,
 			wantMin: 18500 * time.Millisecond,
+		},
+		{
+			name:    "body reset is capped at 120 seconds before buffer and jitter",
+			body:    `{"scope":"rest_user","reset":999}`,
+			wantMin: 120*time.Second + 500*time.Millisecond,
 		},
 		{
 			name:    "valid zero from body is not missing",
@@ -370,18 +376,45 @@ func TestDo_RetriesOnRejectingScopeReset(t *testing.T) {
 			wantMin: 12500 * time.Millisecond,
 		},
 		{
-			name: "scoped Retry-After when matching reset is invalid",
+			name: "bounded backoff when matching reset is invalid even with Retry-After",
 			body: `{"scope":"rest_user","reset":null}`,
 			headers: map[string]string{
 				"RateLimit-User-Reset": "-1",
 				"Retry-After":          "5",
 			},
-			wantMin: 5500 * time.Millisecond,
+			wantMin: time.Second,
 		},
 		{
 			name:    "bounded backoff instead of another bucket's reset",
 			body:    `{"scope":"rest_deep_builds_list"}`,
 			headers: map[string]string{"RateLimit-Reset": "7"},
+			wantMin: time.Second,
+		},
+		{
+			name:    "unscoped JSON without warnings uses the base reset",
+			body:    `{"message":"rate limit exceeded"}`,
+			headers: map[string]string{"RateLimit-Reset": "7"},
+			wantMin: 7500 * time.Millisecond,
+		},
+		{
+			name:   "bodyless HEAD uses the longest warned reset, not an unwarned reset",
+			method: http.MethodHead,
+			headers: map[string]string{
+				"RateLimit-User-Warning":         "limit exceeded",
+				"RateLimit-JobLogChunks-Warning": "limit exceeded",
+				"RateLimit-JobLogChunks-Reset":   "45",
+				"RateLimit-DeepBuildsList-Reset": "60",
+			},
+			wantMin: 45500 * time.Millisecond,
+		},
+		{
+			name:   "bodyless HEAD with unusable warned reset ignores the base reset",
+			method: http.MethodHead,
+			headers: map[string]string{
+				"RateLimit-Reset":        "7",
+				"RateLimit-User-Warning": "limit exceeded",
+				"RateLimit-User-Reset":   "invalid",
+			},
 			wantMin: time.Second,
 		},
 	} {
@@ -412,7 +445,11 @@ func TestDo_RetriesOnRejectingScopeReset(t *testing.T) {
 				_, _ = fmt.Fprint(w, tt.body)
 			})
 
-			req, err := client.NewRequest(context.Background(), http.MethodGet, "/test", nil)
+			method := tt.method
+			if method == "" {
+				method = http.MethodGet
+			}
+			req, err := client.NewRequest(context.Background(), method, "/test", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
