@@ -2,6 +2,7 @@ package buildkite
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -124,6 +125,22 @@ func TestRateLimitService_GetWithoutCallerScopes(t *testing.T) {
 			}
 			if limit.Scopes.RESTUser != nil || limit.Scopes.MCP != nil {
 				t.Errorf("RateLimit.Get caller scopes: got RESTUser=%+v, MCP=%+v; want both nil", limit.Scopes.RESTUser, limit.Scopes.MCP)
+			}
+
+			encoded, err := json.Marshal(limit)
+			if err != nil {
+				t.Fatalf("json.Marshal returned error: %v", err)
+			}
+			var reencoded struct {
+				Scopes map[string]json.RawMessage `json:"scopes"`
+			}
+			if err := json.Unmarshal(encoded, &reencoded); err != nil {
+				t.Fatalf("json.Unmarshal returned error: %v", err)
+			}
+			for _, scope := range []string{"rest_user", "mcp"} {
+				if got, ok := reencoded.Scopes[scope]; !ok || string(got) != "null" {
+					t.Errorf("json.Marshal(RateLimit) = %s, want %q: null", encoded, scope)
+				}
 			}
 		})
 	}
