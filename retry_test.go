@@ -295,11 +295,12 @@ func TestDo_ExhaustedRetries_ReturnsFinal429AsErrorResponse(t *testing.T) {
 	ms, client, teardown := newRetryTestClient(t)
 	defer teardown()
 
+	const body = `{"message":"rate limit exceeded","scope":"rest_user","reset":30}`
 	ms.HandleFunc("/test", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("RateLimit-Reset", "0")
 		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = fmt.Fprint(w, `{"message":"rate limit exceeded"}`)
+		_, _ = fmt.Fprint(w, body)
 	})
 
 	if err := WithMaxRetries(1)(client); err != nil {
@@ -322,8 +323,143 @@ func TestDo_ExhaustedRetries_ReturnsFinal429AsErrorResponse(t *testing.T) {
 	if errResp.Response.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("expected 429 status in ErrorResponse, got %d", errResp.Response.StatusCode)
 	}
+	if got := string(errResp.RawBody); got != body {
+		t.Errorf("final 429 body = %q, want %q", got, body)
+	}
 	if resp == nil {
 		t.Error("expected non-nil Response returned alongside error")
+	}
+}
+
+func TestDo_RetriesOnRejectingScopeReset(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		method  string
+		body    string
+		headers map[string]string
+		wantMin time.Duration
+	}{
+		{
+			name:    "caller reset from body takes precedence over both headers",
+			body:    `{"scope":"rest_user","reset":18}`,
+			wantMin: 18500 * time.Millisecond,
+		},
+		{
+			name:    "body reset is capped at 120 seconds before buffer and jitter",
+			body:    `{"scope":"rest_user","reset":999}`,
+			wantMin: 120*time.Second + 500*time.Millisecond,
+		},
+		{
+			name:    "valid zero from body is not missing",
+			body:    `{"scope":"rest_user","reset":0}`,
+			headers: map[string]string{"RateLimit-Reset": "9"},
+			wantMin: 500 * time.Millisecond,
+		},
+		{
+			name:    "caller reset header when body reset is missing",
+			body:    `{"scope":"rest_user"}`,
+			wantMin: 30500 * time.Millisecond,
+		},
+		{
+			name:    "organization reset even when caller reset is longer",
+			body:    `{"scope":"rest"}`,
+			headers: map[string]string{"RateLimit-Reset": "7"},
+			wantMin: 7500 * time.Millisecond,
+		},
+		{
+			name: "deep builds reset header when body reset is invalid",
+			body: `{"scope":"rest_deep_builds_list","reset":"invalid"}`,
+			headers: map[string]string{
+				"RateLimit-DeepBuildsList-Scope": "rest_deep_builds_list",
+				"RateLimit-DeepBuildsList-Reset": "12",
+			},
+			wantMin: 12500 * time.Millisecond,
+		},
+		{
+			name: "bounded backoff when matching reset is invalid even with Retry-After",
+			body: `{"scope":"rest_user","reset":null}`,
+			headers: map[string]string{
+				"RateLimit-User-Reset": "-1",
+				"Retry-After":          "5",
+			},
+			wantMin: time.Second,
+		},
+		{
+			name:    "bounded backoff instead of another bucket's reset",
+			body:    `{"scope":"rest_deep_builds_list"}`,
+			headers: map[string]string{"RateLimit-Reset": "7"},
+			wantMin: time.Second,
+		},
+		{
+			name:    "unscoped JSON without warnings uses the base reset",
+			body:    `{"message":"rate limit exceeded"}`,
+			headers: map[string]string{"RateLimit-Reset": "7"},
+			wantMin: 7500 * time.Millisecond,
+		},
+		{
+			name:   "bodyless HEAD uses the longest warned reset, not an unwarned reset",
+			method: http.MethodHead,
+			headers: map[string]string{
+				"RateLimit-User-Warning":         "limit exceeded",
+				"RateLimit-JobLogChunks-Warning": "limit exceeded",
+				"RateLimit-JobLogChunks-Reset":   "45",
+				"RateLimit-DeepBuildsList-Reset": "60",
+			},
+			wantMin: 45500 * time.Millisecond,
+		},
+		{
+			name:   "bodyless HEAD with unusable warned reset ignores the base reset",
+			method: http.MethodHead,
+			headers: map[string]string{
+				"RateLimit-Reset":        "7",
+				"RateLimit-User-Warning": "limit exceeded",
+				"RateLimit-User-Reset":   "invalid",
+			},
+			wantMin: time.Second,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ms, client, teardown := newRetryTestClient(t)
+			defer teardown()
+			var waits []time.Duration
+			client.sleepFunc = func(delay time.Duration) { waits = append(waits, delay) }
+			if err := WithMaxRetries(1)(client); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			ms.HandleFunc("/test", func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls > 1 {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("RateLimit-Scope", "rest")
+				w.Header().Set("RateLimit-Reset", "0")
+				w.Header().Set("RateLimit-User-Scope", "rest_user")
+				w.Header().Set("RateLimit-User-Reset", "30")
+				for k, v := range tt.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = fmt.Fprint(w, tt.body)
+			})
+
+			method := tt.method
+			if method == "" {
+				method = http.MethodGet
+			}
+			req, err := client.NewRequest(context.Background(), method, "/test", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.Do(req, nil); err != nil {
+				t.Fatalf("expected successful retry: %v", err)
+			}
+			if wantMax := tt.wantMin + time.Second; len(waits) != 1 || waits[0] < tt.wantMin || waits[0] >= wantMax {
+				t.Errorf("retry waits = %v, want one wait in [%v, %v)", waits, tt.wantMin, wantMax)
+			}
+		})
 	}
 }
 

@@ -2,6 +2,95 @@
 
 * Preserve pagination links across multiple HTTP Link header fields.
 
+## [v5.36.0](https://github.com/buildkite/go-buildkite/compare/v5.35.0...v5.36.0) (2026-11-26)
+
+`GetJobLog` holds the whole log in memory. For large job logs, use `DownloadJobLog` or `DownloadJobLogByOrg`. They stream the log as plain text to an `io.Writer`.
+
+The Releases API interfaces are in preview. This release replaces the Releases `Digest` fields with `Tag` fields. Callers that use the preview API may need updates.
+
+* Add DownloadJobLog and DownloadJobLogByOrg to stream job logs as plain text [#454](https://github.com/buildkite/go-buildkite/pull/454) ([JuanitoFatas](https://github.com/JuanitoFatas))
+* Use artifact tags in the Releases SDK [#453](https://github.com/buildkite/go-buildkite/pull/453) ([js-murph](https://github.com/js-murph))
+* Update buildkite plugin junit-annotate to v3 [#439](https://github.com/buildkite/go-buildkite/pull/439) ([renovate[bot]](https://github.com/apps/renovate))
+* Update buildkite plugin mise to v1.1.6 [#418](https://github.com/buildkite/go-buildkite/pull/418) ([renovate[bot]](https://github.com/apps/renovate))
+* Update buildkite plugin artifacts to v1.11.0 [#390](https://github.com/buildkite/go-buildkite/pull/390) ([renovate[bot]](https://github.com/apps/renovate))
+* Update golang Docker tag to v1.27 [#369](https://github.com/buildkite/go-buildkite/pull/369) ([renovate[bot]](https://github.com/apps/renovate))
+* Update dependency go to v1.27.4 [#367](https://github.com/buildkite/go-buildkite/pull/367) ([renovate[bot]](https://github.com/apps/renovate))
+* Update dependency lefthook to v2.2.2 [#370](https://github.com/buildkite/go-buildkite/pull/370) ([renovate[bot]](https://github.com/apps/renovate))
+* Update dependency golangci-lint to v2.15.0 [#368](https://github.com/buildkite/go-buildkite/pull/368) ([renovate[bot]](https://github.com/apps/renovate))
+
+## [v5.35.0](https://github.com/buildkite/go-buildkite/compare/v5.34.1...v5.35.0) (2026-11-23)
+
+* Support Packages registry visibility updates [#451](https://github.com/buildkite/go-buildkite/pull/451) ([sj26](https://github.com/sj26))
+
+## [v5.34.1](https://github.com/buildkite/go-buildkite/compare/v5.34.0...v5.34.1) (2026-11-23)
+
+* Preserve queue cluster references in job diagnostics [#449](https://github.com/buildkite/go-buildkite/pull/449) ([zero51](https://github.com/zero51))
+
+## [v5.34.0](https://github.com/buildkite/go-buildkite/compare/v5.33.0...v5.34.0) (2026-11-23)
+
+The Go client now preserves job diagnostics findings when requested with `include=guidance`. It also preserves the API note that configured retry policy does not determine current retry eligibility.
+
+* Preserve job diagnostics guidance and retry notes [#447](https://github.com/buildkite/go-buildkite/pull/447) ([zero51](https://github.com/zero51))
+
+## [v5.33.0](https://github.com/buildkite/go-buildkite/compare/v5.32.0...v5.33.0) (2026-11-23)
+
+API request log exports are in private preview and must be enabled for the organization. Requests need an organization administrator's token with the `read_api_request_logs` scope.
+
+* Add API request log exports support [#445](https://github.com/buildkite/go-buildkite/pull/445) ([mcncl](https://github.com/mcncl))
+
+## [v5.32.0](https://github.com/buildkite/go-buildkite/compare/v5.31.0...v5.32.0) (2026-11-22)
+
+Test Scheduler is pre-GA and requires API enablement and `read_test_pool`, with access to the build and suite.
+
+* Add read-only Test Scheduler pool support [#434](https://github.com/buildkite/go-buildkite/pull/434) ([KatieWright26](https://github.com/KatieWright26))
+* Add job diagnostics API support [#443](https://github.com/buildkite/go-buildkite/pull/443) ([zero51](https://github.com/zero51))
+
+## [v5.31.0](https://github.com/buildkite/go-buildkite/compare/v5.30.0...v5.31.0) (2026-11-19)
+
+The Releases API interfaces are in preview, not generally available, and require the server-side feature flag. This release changes existing Releases types and methods; callers using the preview API may need updates.
+
+* Add data coverage fields and clarify unavailable wait-time samples [#440](https://github.com/buildkite/go-buildkite/pull/440) ([zero51](https://github.com/zero51))
+* Allow Releases registration updates by name [#438](https://github.com/buildkite/go-buildkite/pull/438) ([js-murph](https://github.com/js-murph))
+* Support renaming Releases registrations by ID [#437](https://github.com/buildkite/go-buildkite/pull/437) ([js-murph](https://github.com/js-murph))
+* Add Queue Insights support for current counts, recent metrics and optional historical comparisons [#436](https://github.com/buildkite/go-buildkite/pull/436) ([zero51](https://github.com/zero51))
+* Clarify Releases selector tests [#435](https://github.com/buildkite/go-buildkite/pull/435) ([js-murph](https://github.com/js-murph))
+* Align Releases SDK tests with repository conventions [#433](https://github.com/buildkite/go-buildkite/pull/433) ([js-murph](https://github.com/js-murph))
+* Align Releases with Components, Instances and digests [#432](https://github.com/buildkite/go-buildkite/pull/432) ([js-murph](https://github.com/js-murph))
+
+## [v5.30.0](https://github.com/buildkite/go-buildkite/compare/v5.29.0...v5.30.0) (2026-11-13)
+
+* Add trigger failure reasons to jobs [#430](https://github.com/buildkite/go-buildkite/pull/430) ([mcncl](https://github.com/mcncl))
+* Expose concurrency metadata for predecessor jobs [#429](https://github.com/buildkite/go-buildkite/pull/429) ([nethsix](https://github.com/nethsix))
+* Make Releases targets organization-owned [#428](https://github.com/buildkite/go-buildkite/pull/428) ([js-murph](https://github.com/js-murph))
+* Support hosted queue creation and recommendations [#424](https://github.com/buildkite/go-buildkite/pull/424) ([sj26](https://github.com/sj26))
+* Add Releases API write operations [#426](https://github.com/buildkite/go-buildkite/pull/426) ([js-murph](https://github.com/js-murph))
+* Add read-only Releases API support [#425](https://github.com/buildkite/go-buildkite/pull/425) ([js-murph](https://github.com/js-murph))
+* Add typed job concurrency context support [#420](https://github.com/buildkite/go-buildkite/pull/420) ([nethsix](https://github.com/nethsix))
+
+## [v5.29.0](https://github.com/buildkite/go-buildkite/compare/v5.28.0...v5.29.0) (2026-10-29)
+
+* PB-3605: Support raw annotation bodies when listing annotations [#393](https://github.com/buildkite/go-buildkite/pull/393) ([nethsix](https://github.com/nethsix))
+
+## [v5.28.0](https://github.com/buildkite/go-buildkite/compare/v5.27.0...v5.28.0) (2026-10-28)
+
+* Add missing span aggregate operations [#416](https://github.com/buildkite/go-buildkite/pull/416) ([malclocke](https://github.com/malclocke))
+* Add test state management settings to test suites [#414](https://github.com/buildkite/go-buildkite/pull/414) ([meghan-kradolfer](https://github.com/meghan-kradolfer))
+
+## [v5.27.0](https://github.com/buildkite/go-buildkite/compare/v5.26.0...v5.27.0) (2026-10-28)
+
+* Add span aggregate endpoints [#413](https://github.com/buildkite/go-buildkite/pull/413) ([malclocke](https://github.com/malclocke))
+
+## [v5.26.0](https://github.com/buildkite/go-buildkite/compare/v5.25.0...v5.26.0) (2026-10-26)
+
+* Add ExpiresAt to ClusterTokenCreate and ClusterToken [#405](https://github.com/buildkite/go-buildkite/pull/405) ([dahtey-bk](https://github.com/dahtey-bk))
+* Support pipeline templates and GitHub webhook processing [#410](https://github.com/buildkite/go-buildkite/pull/410) ([mcncl](https://github.com/mcncl))
+* Add a changelog for v5.25.0 [#408](https://github.com/buildkite/go-buildkite/pull/408) ([mcncl](https://github.com/mcncl))
+
+## [v5.25.0](https://github.com/buildkite/go-buildkite/compare/v5.24.0...v5.25.0) (2026-10-26)
+
+* Support GitHub Actions pipeline settings safely [#407](https://github.com/buildkite/go-buildkite/pull/407) ([mcncl](https://github.com/mcncl))
+* Deprecate the flaky-tests endpoint in favor of test labels [#404](https://github.com/buildkite/go-buildkite/pull/404) ([meghan-kradolfer](https://github.com/meghan-kradolfer))
+
 ## [v5.24.0](https://github.com/buildkite/go-buildkite/compare/v5.23.0...v5.24.0) (2026-10-21)
 
 * Add Test Engine workflow list and get support [#402](https://github.com/buildkite/go-buildkite/pull/402) ([meghan-kradolfer](https://github.com/meghan-kradolfer))

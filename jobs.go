@@ -3,6 +3,7 @@ package buildkite
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,55 +19,56 @@ type JobsService struct {
 
 // Job represents a job run during a build in buildkite
 type Job struct {
-	ID                 string          `json:"id,omitempty"`
-	GraphQLID          string          `json:"graphql_id,omitempty"`
-	Type               string          `json:"type,omitempty"`
-	Name               string          `json:"name,omitempty"`
-	Label              string          `json:"label,omitempty"`
-	StepKey            string          `json:"step_key,omitempty"`
-	GroupKey           string          `json:"group_key,omitempty"`
-	State              string          `json:"state,omitempty"`
-	BuildURL           string          `json:"build_url,omitempty"`
-	LogURL             string          `json:"log_url,omitempty"`
-	LogsURL            string          `json:"logs_url,omitempty"`
-	RawLogsURL         string          `json:"raw_log_url,omitempty"`
-	Command            string          `json:"command,omitempty"`
-	ExitStatus         *int            `json:"exit_status,omitempty"`
-	Signal             string          `json:"signal,omitempty"`
-	SignalReason       string          `json:"signal_reason,omitempty"`
-	BrokenReason       string          `json:"broken_reason,omitempty"`
-	ArtifactPaths      string          `json:"artifact_paths,omitempty"`
-	ArtifactsURL       string          `json:"artifacts_url,omitempty"`
-	CreatedAt          *Timestamp      `json:"created_at,omitempty"`
-	ScheduledAt        *Timestamp      `json:"scheduled_at,omitempty"`
-	RunnableAt         *Timestamp      `json:"runnable_at,omitempty"`
-	StartedAt          *Timestamp      `json:"started_at,omitempty"`
-	FinishedAt         *Timestamp      `json:"finished_at,omitempty"`
-	ExpiredAt          *Timestamp      `json:"expired_at,omitempty"`
-	UnblockedAt        *Timestamp      `json:"unblocked_at,omitempty"`
-	Agent              Agent           `json:"agent,omitempty"`
-	AgentQueryRules    []string        `json:"agent_query_rules,omitempty"`
-	WebURL             string          `json:"web_url"`
-	Retried            bool            `json:"retried"`
-	RetriedInJobID     string          `json:"retried_in_job_id,omitempty"`
-	RetriesCount       int             `json:"retries_count,omitempty"`
-	RetrySource        *JobRetrySource `json:"retry_source,omitempty"`
-	RetryType          string          `json:"retry_type,omitempty"`
-	RetriedBy          *User           `json:"retried_by,omitempty"`
-	SoftFailed         bool            `json:"soft_failed"`
-	UnblockedBy        *UnblockedBy    `json:"unblocked_by,omitempty"`
-	Unblockable        bool            `json:"unblockable"`
-	UnblockURL         string          `json:"unblock_url,omitempty"`
-	ParallelGroupIndex *int            `json:"parallel_group_index,omitempty"`
-	ParallelGroupTotal *int            `json:"parallel_group_total,omitempty"`
-	Matrix             any             `json:"matrix,omitempty"`
-	ClusterID          string          `json:"cluster_id,omitempty"`
-	ClusterURL         string          `json:"cluster_url,omitempty"`
-	ClusterQueueID     string          `json:"cluster_queue_id,omitempty"`
-	ClusterQueueURL    string          `json:"cluster_queue_url,omitempty"`
-	TriggeredBuild     *TriggeredBuild `json:"triggered_build,omitempty"`
-	Priority           *JobPriority    `json:"priority"`
-	Step               *StepInfo       `json:"step,omitempty"`
+	ID                  string          `json:"id,omitempty"`
+	GraphQLID           string          `json:"graphql_id,omitempty"`
+	Type                string          `json:"type,omitempty"`
+	Name                string          `json:"name,omitempty"`
+	Label               string          `json:"label,omitempty"`
+	StepKey             string          `json:"step_key,omitempty"`
+	GroupKey            string          `json:"group_key,omitempty"`
+	State               string          `json:"state,omitempty"`
+	BuildURL            string          `json:"build_url,omitempty"`
+	LogURL              string          `json:"log_url,omitempty"`
+	LogsURL             string          `json:"logs_url,omitempty"`
+	RawLogsURL          string          `json:"raw_log_url,omitempty"`
+	Command             string          `json:"command,omitempty"`
+	ExitStatus          *int            `json:"exit_status,omitempty"`
+	Signal              string          `json:"signal,omitempty"`
+	SignalReason        string          `json:"signal_reason,omitempty"`
+	BrokenReason        string          `json:"broken_reason,omitempty"`
+	ArtifactPaths       string          `json:"artifact_paths,omitempty"`
+	ArtifactsURL        string          `json:"artifacts_url,omitempty"`
+	CreatedAt           *Timestamp      `json:"created_at,omitempty"`
+	ScheduledAt         *Timestamp      `json:"scheduled_at,omitempty"`
+	RunnableAt          *Timestamp      `json:"runnable_at,omitempty"`
+	StartedAt           *Timestamp      `json:"started_at,omitempty"`
+	FinishedAt          *Timestamp      `json:"finished_at,omitempty"`
+	ExpiredAt           *Timestamp      `json:"expired_at,omitempty"`
+	UnblockedAt         *Timestamp      `json:"unblocked_at,omitempty"`
+	Agent               Agent           `json:"agent,omitempty"`
+	AgentQueryRules     []string        `json:"agent_query_rules,omitempty"`
+	WebURL              string          `json:"web_url"`
+	Retried             bool            `json:"retried"`
+	RetriedInJobID      string          `json:"retried_in_job_id,omitempty"`
+	RetriesCount        int             `json:"retries_count,omitempty"`
+	RetrySource         *JobRetrySource `json:"retry_source,omitempty"`
+	RetryType           string          `json:"retry_type,omitempty"`
+	RetriedBy           *User           `json:"retried_by,omitempty"`
+	SoftFailed          bool            `json:"soft_failed"`
+	UnblockedBy         *UnblockedBy    `json:"unblocked_by,omitempty"`
+	Unblockable         bool            `json:"unblockable"`
+	UnblockURL          string          `json:"unblock_url,omitempty"`
+	ParallelGroupIndex  *int            `json:"parallel_group_index,omitempty"`
+	ParallelGroupTotal  *int            `json:"parallel_group_total,omitempty"`
+	Matrix              any             `json:"matrix,omitempty"`
+	ClusterID           string          `json:"cluster_id,omitempty"`
+	ClusterURL          string          `json:"cluster_url,omitempty"`
+	ClusterQueueID      string          `json:"cluster_queue_id,omitempty"`
+	ClusterQueueURL     string          `json:"cluster_queue_url,omitempty"`
+	TriggeredBuild      *TriggeredBuild `json:"triggered_build,omitempty"`
+	TriggerFailedReason string          `json:"trigger_failed_reason,omitempty"`
+	Priority            *JobPriority    `json:"priority"`
+	Step                *StepInfo       `json:"step,omitempty"`
 
 	// PromisedExitStatus is the exit status a running job has declared it will
 	// finish with, as part of an early failure declaration. Nil until the job
@@ -108,6 +110,55 @@ type JobLog struct {
 // JobEnvs represent job environments output
 type JobEnvs struct {
 	EnvironmentVariables map[string]string `json:"env"`
+}
+
+// JobConcurrency is a job's concurrency configuration and bounded context.
+type JobConcurrency struct {
+	ConcurrencyGroup *JobConcurrencyGroup    `json:"concurrency_group"`
+	ConcurrencyLimit *int                    `json:"concurrency_limit"` // The target job's own limit, not a group-wide limit.
+	State            string                  `json:"state"`             // Stored job state, without REST job-state mapping.
+	JobsAhead        JobConcurrencyJobsAhead `json:"jobs_ahead"`
+}
+
+// JobConcurrencyGroup identifies the target job's associated concurrency group.
+type JobConcurrencyGroup struct {
+	ID        string  `json:"id"`
+	Key       string  `json:"key"`
+	Scope     string  `json:"scope"`      // custom or step.
+	ClusterID *string `json:"cluster_id"` // Nil for an unclustered group.
+}
+
+// JobConcurrencyJobsAhead contains visible active jobs ahead of a limited target.
+// The server selects a bounded set of candidates before filtering by caller access;
+// it does not fill the list with later visible jobs.
+// It is not paginated, a full group, a list of causal blockers, or future execution
+// order. Only limited targets query jobs ahead; other targets return empty items.
+// An empty list does not establish that there are no blockers. Notice preserves
+// the server's explanation of these limitations.
+type JobConcurrencyJobsAhead struct {
+	Items  []JobConcurrencyJob `json:"items"`
+	Order  []string            `json:"order"` // scheduled_at, position, id; id is the internal DB ID, not the returned UUID.
+	Scope  string              `json:"scope"`
+	Notice string              `json:"notice"`
+}
+
+// JobConcurrencyJob is a visible active job ahead of the target in submission order.
+type JobConcurrencyJob struct {
+	ID                string                  `json:"id"` // Job UUID.
+	Name              string                  `json:"name"`
+	State             string                  `json:"state"`
+	WebURL            string                  `json:"web_url"`
+	PipelineName      string                  `json:"pipeline_name"`
+	BuildNumber       int                     `json:"build_number"`
+	CurrentStateSince *Timestamp              `json:"current_state_since"` // Copied UI parity: only the first returned item may have a timestamp; even it can be nil.
+	ConcurrencyLimit  *int                    `json:"concurrency_limit"`   // This job's own limit, not a group-wide limit.
+	ConcurrencyMethod *string                 `json:"concurrency_method"`  // ordered or eager; nil when historical step data is absent.
+	Priority          *JobConcurrencyPriority `json:"priority"`
+}
+
+// JobConcurrencyPriority preserves zero priority in concurrency responses.
+type JobConcurrencyPriority struct {
+	Number int `json:"number"`
 }
 
 type TriggeredBuild struct {
@@ -261,6 +312,42 @@ func (js *JobsService) GetJobByOrg(ctx context.Context, org string, jobID string
 	return job, resp, err
 }
 
+// GetJobConcurrency returns concurrency configuration and bounded jobs-ahead
+// context for a job in a specific build. Requires the read_builds scope.
+func (js *JobsService) GetJobConcurrency(ctx context.Context, org, pipeline, buildNumber, jobID string) (JobConcurrency, *Response, error) {
+	u := fmt.Sprintf("v2/organizations/%s/pipelines/%s/builds/%s/jobs/%s/concurrency", org, pipeline, buildNumber, jobID)
+	req, err := js.client.NewRequest(ctx, "GET", u, nil)
+	if err != nil {
+		return JobConcurrency{}, nil, err
+	}
+
+	var concurrency JobConcurrency
+	resp, err := js.client.Do(req, &concurrency)
+	if err != nil {
+		return JobConcurrency{}, resp, err
+	}
+
+	return concurrency, resp, err
+}
+
+// GetJobConcurrencyByOrg returns concurrency configuration and bounded jobs-ahead
+// context by organization and job UUID. Requires the read_builds scope.
+func (js *JobsService) GetJobConcurrencyByOrg(ctx context.Context, org, jobID string) (JobConcurrency, *Response, error) {
+	u := fmt.Sprintf("v2/organizations/%s/jobs/%s/concurrency", org, jobID)
+	req, err := js.client.NewRequest(ctx, "GET", u, nil)
+	if err != nil {
+		return JobConcurrency{}, nil, err
+	}
+
+	var concurrency JobConcurrency
+	resp, err := js.client.Do(req, &concurrency)
+	if err != nil {
+		return JobConcurrency{}, resp, err
+	}
+
+	return concurrency, resp, err
+}
+
 // UnblockJob - unblock a job
 //
 // buildkite API docs: https://buildkite.com/docs/apis/rest-api/jobs#unblock-a-job
@@ -354,6 +441,8 @@ func (js *JobsService) CancelJobByOrg(ctx context.Context, org string, jobID str
 
 // GetJobLog - get a job’s log output
 //
+// For large logs, use DownloadJobLog, which does not hold the whole log in memory.
+//
 // buildkite API docs: https://buildkite.com/docs/apis/rest-api/jobs#get-a-jobs-log-output
 func (js *JobsService) GetJobLog(ctx context.Context, org string, pipeline string, buildNumber string, jobID string) (JobLog, *Response, error) {
 	u := fmt.Sprintf("v2/organizations/%s/pipelines/%s/builds/%s/jobs/%s/log", org, pipeline, buildNumber, jobID)
@@ -371,6 +460,48 @@ func (js *JobsService) GetJobLog(ctx context.Context, org string, pipeline strin
 	}
 
 	return jobLog, resp, err
+}
+
+// DownloadJobLog writes a job's raw log output to w as plain text. It copies
+// the response body to w and does not buffer the whole log in memory. The
+// bytes are not checked for valid UTF-8 and can differ from the content that
+// GetJobLog returns.
+//
+// A nil error does not mean the log is complete. For a running job, w gets the
+// log so far. A job with a deleted or absent log writes nothing to w and
+// returns no error.
+//
+// If DownloadJobLog returns an error after the body starts, w can hold partial
+// output. With WithHTTPDebug(true), the client buffers the whole response to
+// print it.
+//
+// buildkite API docs: https://buildkite.com/docs/apis/rest-api/jobs#get-a-jobs-log-output
+func (js *JobsService) DownloadJobLog(ctx context.Context, org, pipeline, buildNumber, jobID string, w io.Writer) (*Response, error) {
+	u := fmt.Sprintf("v2/organizations/%s/pipelines/%s/builds/%s/jobs/%s/log", org, pipeline, buildNumber, jobID)
+	req, err := js.client.NewRequest(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Accept", "text/plain")
+
+	return js.client.Do(req, w)
+}
+
+// DownloadJobLogByOrg is like DownloadJobLog, but finds the job by
+// organization and job UUID.
+//
+// buildkite API docs: https://buildkite.com/docs/apis/rest-api/jobs#get-a-jobs-log-output
+func (js *JobsService) DownloadJobLogByOrg(ctx context.Context, org, jobID string, w io.Writer) (*Response, error) {
+	u := fmt.Sprintf("v2/organizations/%s/jobs/%s/log", org, jobID)
+	req, err := js.client.NewRequest(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Accept", "text/plain")
+
+	return js.client.Do(req, w)
 }
 
 // JobLogExists checks whether a log exists for the given job without fetching

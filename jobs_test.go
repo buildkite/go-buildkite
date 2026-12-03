@@ -1,8 +1,10 @@
 package buildkite
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -149,6 +151,59 @@ func TestJobsService_ListByBuild_BrokenJob(t *testing.T) {
 	}
 	if diff := cmp.Diff(jobs, want); diff != "" {
 		t.Errorf("ListByBuild diff: (-got +want)\n%s", diff)
+	}
+}
+
+func TestJobsService_ListByBuild_TriggerFailedReason(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name   string
+		fields string
+		want   string
+	}{
+		{"failure", `,"trigger_failed_reason":"Pipeline \"deploy\" does not exist"`, `Pipeline "deploy" does not exist`},
+		{"permission", `,"trigger_failed_reason":"Trigger permission denied"`, "Trigger permission denied"},
+		{"creator", `,"trigger_failed_reason":"Build creation failed:\ninvalid branch"`, "Build creation failed:\ninvalid branch"},
+		{"null", `,"trigger_failed_reason":null`, ""},
+		{"absent", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			server.HandleFunc("/v2/organizations/org/pipelines/pipeline/builds/123/jobs", func(w http.ResponseWriter, r *http.Request) {
+				testMethod(t, r, "GET")
+				_, _ = fmt.Fprintf(w, `{"items":[{"id":"trigger","type":"trigger","state":"failed"%s}],"links":{}}`, tt.fields)
+			})
+
+			jobs, _, err := client.Jobs.ListByBuild(context.Background(), "org", "pipeline", "123", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs.Items) != 1 {
+				t.Fatalf("got %d jobs, want 1", len(jobs.Items))
+			}
+			if got := jobs.Items[0].TriggerFailedReason; got != tt.want {
+				t.Errorf("TriggerFailedReason = %q, want %q", got, tt.want)
+			}
+			encoded, err := json.Marshal(jobs.Items[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(encoded, &fields); err != nil {
+				t.Fatal(err)
+			}
+			got, present := fields["trigger_failed_reason"]
+			if tt.want == "" {
+				if present {
+					t.Errorf("empty trigger_failed_reason should be omitted, got %v", got)
+				}
+			} else if got != tt.want {
+				t.Errorf("encoded trigger_failed_reason = %v, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -463,6 +518,124 @@ func TestJobsService_GetJobLog(t *testing.T) {
 	}
 }
 
+func TestJobsService_DownloadJobLog(t *testing.T) {
+	t.Parallel()
+
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+
+	logBytes := []byte("plain text\n\x1b[31mred\x1b[0m\xff\xfe tail")
+	server.HandleFunc("/v2/organizations/my-great-org/pipelines/sup-keith/builds/awesome-build/jobs/awesome-job-id/log", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, "GET")
+		if got := r.Header.Get("Accept"); got != "text/plain" {
+			t.Errorf("Accept header = %q, want %q", got, "text/plain")
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write(logBytes)
+	})
+
+	var buf bytes.Buffer
+	_, err := client.Jobs.DownloadJobLog(context.Background(), "my-great-org", "sup-keith", "awesome-build", "awesome-job-id", &buf)
+	if err != nil {
+		t.Fatalf("DownloadJobLog returned error: %v", err)
+	}
+
+	if !bytes.Equal(buf.Bytes(), logBytes) {
+		t.Errorf("DownloadJobLog content = %q, want %q", buf.Bytes(), logBytes)
+	}
+}
+
+func TestJobsService_DownloadJobLogByOrg(t *testing.T) {
+	t.Parallel()
+
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+
+	logBytes := []byte("plain text\n\x1b[31mred\x1b[0m\xff\xfe tail")
+	server.HandleFunc("/v2/organizations/my-great-org/jobs/awesome-job-id/log", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, "GET")
+		if got := r.Header.Get("Accept"); got != "text/plain" {
+			t.Errorf("Accept header = %q, want %q", got, "text/plain")
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write(logBytes)
+	})
+
+	var buf bytes.Buffer
+	_, err := client.Jobs.DownloadJobLogByOrg(context.Background(), "my-great-org", "awesome-job-id", &buf)
+	if err != nil {
+		t.Fatalf("DownloadJobLogByOrg returned error: %v", err)
+	}
+
+	if !bytes.Equal(buf.Bytes(), logBytes) {
+		t.Errorf("DownloadJobLogByOrg content = %q, want %q", buf.Bytes(), logBytes)
+	}
+}
+
+func TestJobsService_DownloadJobLog_NotFound(t *testing.T) {
+	t.Parallel()
+
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+
+	server.HandleFunc("/v2/organizations/my-great-org/pipelines/sup-keith/builds/awesome-build/jobs/awesome-job-id/log", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, "GET")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprint(w, `{"message":"Not Found"}`)
+	})
+
+	var buf bytes.Buffer
+	_, err := client.Jobs.DownloadJobLog(context.Background(), "my-great-org", "sup-keith", "awesome-build", "awesome-job-id", &buf)
+	if err == nil {
+		t.Fatal("DownloadJobLog returned nil error, want error")
+	}
+
+	if buf.Len() != 0 {
+		t.Errorf("DownloadJobLog wrote %q on error, want empty", buf.Bytes())
+	}
+}
+
+var errTestWrite = errors.New("write failed")
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errTestWrite }
+
+func TestJobsService_DownloadJobLog_WriterErrorReturnsWithoutDraining(t *testing.T) {
+	t.Parallel()
+
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+
+	// Registered after teardown so it runs first and unblocks the handler.
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+
+	server.HandleFunc("/v2/organizations/my-great-org/pipelines/sup-keith/builds/awesome-build/jobs/awesome-job-id/log", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("first chunk"))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.Jobs.DownloadJobLog(context.Background(), "my-great-org", "sup-keith", "awesome-build", "awesome-job-id", failingWriter{})
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, errTestWrite) {
+			t.Errorf("DownloadJobLog error = %v, want %v", err, errTestWrite)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("DownloadJobLog did not return after the writer failed")
+	}
+}
+
 func TestJobsService_JobLogExists(t *testing.T) {
 	t.Parallel()
 
@@ -676,5 +849,169 @@ func TestJob_PromisedExitStatusJSON(t *testing.T) {
 	}
 	if empty.PromisedExitStatus != nil || empty.PromisedExitStatusAt != nil {
 		t.Errorf("expected nil promised fields, got %v / %v", empty.PromisedExitStatus, empty.PromisedExitStatusAt)
+	}
+}
+
+func TestJobPrioritySerialization(t *testing.T) {
+	t.Parallel()
+
+	encoded, err := json.Marshal(JobPriority{Number: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != "{}" {
+		t.Fatalf("zero JobPriority JSON = %s, want {} to preserve existing job serialization", encoded)
+	}
+}
+
+func TestJobsService_GetJobConcurrency(t *testing.T) {
+	t.Parallel()
+
+	routes := []struct {
+		name string
+		path string
+		get  func(*Client) (JobConcurrency, *Response, error)
+	}{
+		{
+			name: "build",
+			path: "/v2/organizations/my-org/pipelines/my-pipeline/builds/123/jobs/target-id/concurrency",
+			get: func(c *Client) (JobConcurrency, *Response, error) {
+				return c.Jobs.GetJobConcurrency(context.Background(), "my-org", "my-pipeline", "123", "target-id")
+			},
+		},
+		{
+			name: "organization",
+			path: "/v2/organizations/my-org/jobs/target-id/concurrency",
+			get: func(c *Client) (JobConcurrency, *Response, error) {
+				return c.Jobs.GetJobConcurrencyByOrg(context.Background(), "my-org", "target-id")
+			},
+		},
+	}
+	limit := 2
+	predecessorLimit := 7
+	eager, ordered := "eager", "ordered"
+	clusterID := "cluster-id"
+	group := JobConcurrencyGroup{ID: "group-id", Key: "deploy", Scope: "custom"}
+	stepGroup := JobConcurrencyGroup{ID: "step-group-id", Key: "step-key", Scope: "step", ClusterID: &clusterID}
+	cases := []struct {
+		name  string
+		group string
+		limit string
+		state string
+		items string
+		want  JobConcurrency
+	}{
+		{
+			name:  "limited with visible predecessors",
+			group: `{"id":"group-id","key":"deploy","scope":"custom","cluster_id":null}`,
+			limit: "2", state: "limited",
+			items: `[
+				{"id":"first-job-id","name":"Deploy","state":"limiting","web_url":"https://buildkite.com/my-org/deploy/builds/98#first-job-id","pipeline_name":"Deploy pipeline","build_number":98,"current_state_since":"2026-06-03T04:15:41.618Z","concurrency_limit":7,"concurrency_method":"eager","priority":{"number":-4}},
+				{"id":"second-job-id","name":"scripts/deploy.sh","state":"scheduled","web_url":"https://buildkite.com/my-org/other/builds/7#second-job-id","pipeline_name":"Other pipeline","build_number":7,"current_state_since":null,"concurrency_limit":2,"concurrency_method":"ordered","priority":{"number":8}},
+				{"id":"historical-job-id","name":"Historical deploy","state":"waiting","web_url":"https://buildkite.com/my-org/deploy/builds/97#historical-job-id","pipeline_name":"Deploy pipeline","build_number":97,"current_state_since":null,"concurrency_limit":null,"concurrency_method":null,"priority":{"number":0}}
+			]`,
+			want: JobConcurrency{ConcurrencyGroup: &group, ConcurrencyLimit: &limit, State: "limited", JobsAhead: JobConcurrencyJobsAhead{Items: []JobConcurrencyJob{
+				{ID: "first-job-id", Name: "Deploy", State: "limiting", WebURL: "https://buildkite.com/my-org/deploy/builds/98#first-job-id", PipelineName: "Deploy pipeline", BuildNumber: 98, CurrentStateSince: NewTimestamp(time.Date(2026, 6, 3, 4, 15, 41, 618000000, time.UTC)), ConcurrencyLimit: &predecessorLimit, ConcurrencyMethod: &eager, Priority: &JobConcurrencyPriority{Number: -4}},
+				{ID: "second-job-id", Name: "scripts/deploy.sh", State: "scheduled", WebURL: "https://buildkite.com/my-org/other/builds/7#second-job-id", PipelineName: "Other pipeline", BuildNumber: 7, ConcurrencyLimit: &limit, ConcurrencyMethod: &ordered, Priority: &JobConcurrencyPriority{Number: 8}},
+				{ID: "historical-job-id", Name: "Historical deploy", State: "waiting", WebURL: "https://buildkite.com/my-org/deploy/builds/97#historical-job-id", PipelineName: "Deploy pipeline", BuildNumber: 97, Priority: &JobConcurrencyPriority{Number: 0}},
+			}}},
+		},
+		{
+			name:  "non-limited retains step configuration",
+			group: `{"id":"step-group-id","key":"step-key","scope":"step","cluster_id":"cluster-id"}`,
+			limit: "2", state: "running", items: `[]`,
+			want: JobConcurrency{ConcurrencyGroup: &stepGroup, ConcurrencyLimit: &limit, State: "running", JobsAhead: JobConcurrencyJobsAhead{Items: []JobConcurrencyJob{}}},
+		},
+		{
+			name: "no concurrency", group: `null`, limit: `null`, state: "scheduled", items: `[]`,
+			want: JobConcurrency{State: "scheduled", JobsAhead: JobConcurrencyJobsAhead{Items: []JobConcurrencyJob{}}},
+		},
+		{
+			name:  "first timestamp may be null",
+			group: `{"id":"group-id","key":"deploy","scope":"custom","cluster_id":null}`,
+			limit: "2", state: "limited",
+			items: `[{"id":"waiting-job-id","name":"Wait","state":"waiting","web_url":"https://buildkite.com/my-org/deploy/builds/99#waiting-job-id","pipeline_name":"Deploy pipeline","build_number":99,"current_state_since":null,"concurrency_limit":null,"concurrency_method":null,"priority":{"number":0}}]`,
+			want: JobConcurrency{ConcurrencyGroup: &group, ConcurrencyLimit: &limit, State: "limited", JobsAhead: JobConcurrencyJobsAhead{Items: []JobConcurrencyJob{
+				{ID: "waiting-job-id", Name: "Wait", State: "waiting", WebURL: "https://buildkite.com/my-org/deploy/builds/99#waiting-job-id", PipelineName: "Deploy pipeline", BuildNumber: 99, Priority: &JobConcurrencyPriority{Number: 0}},
+			}}},
+		},
+		{
+			name:  "limited with empty jobs ahead",
+			group: `{"id":"group-id","key":"deploy","scope":"custom","cluster_id":null}`,
+			limit: "2", state: "limited", items: `[]`,
+			want: JobConcurrency{ConcurrencyGroup: &group, ConcurrencyLimit: &limit, State: "limited", JobsAhead: JobConcurrencyJobsAhead{Items: []JobConcurrencyJob{}}},
+		},
+	}
+	for _, route := range routes {
+		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					server, client, teardown := newMockServerAndClient(t)
+					t.Cleanup(teardown)
+					const notice = "Submission order is not execution order. This is not a complete list of jobs holding up this job because of concurrency limits; an empty list does not establish that there are no blockers."
+					payload := fmt.Sprintf(`{"concurrency_group":%s,"concurrency_limit":%s,"state":%q,"jobs_ahead":{"items":%s,"order":["scheduled_at","position","id"],"scope":"subset_of_active_jobs_ahead_within_callers_scope_and_internal_limit","notice":%q}}`, tc.group, tc.limit, tc.state, tc.items, notice)
+					server.HandleFunc(route.path, func(w http.ResponseWriter, r *http.Request) {
+						testMethod(t, r, "GET")
+						if r.URL.RawQuery != "" {
+							t.Errorf("unexpected query: %s", r.URL.RawQuery)
+						}
+						_, _ = fmt.Fprint(w, payload)
+					})
+					got, resp, err := route.get(client)
+					if err != nil {
+						t.Fatalf("GetJobConcurrency returned error: %v", err)
+					}
+					if resp == nil || resp.StatusCode != http.StatusOK {
+						t.Fatalf("response = %#v, want status 200", resp)
+					}
+					want := tc.want
+					want.JobsAhead.Order = []string{"scheduled_at", "position", "id"}
+					want.JobsAhead.Scope = "subset_of_active_jobs_ahead_within_callers_scope_and_internal_limit"
+					want.JobsAhead.Notice = notice
+					if diff := cmp.Diff(want, got); diff != "" {
+						t.Errorf("GetJobConcurrency diff (-want +got):\n%s", diff)
+					}
+					// Consumers such as MCP forward this object as JSON: keep nulls and empty arrays.
+					encoded, err := json.Marshal(got)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var original, roundTrip any
+					if err := json.Unmarshal([]byte(payload), &original); err != nil {
+						t.Fatal(err)
+					}
+					if err := json.Unmarshal(encoded, &roundTrip); err != nil {
+						t.Fatal(err)
+					}
+					if diff := cmp.Diff(original, roundTrip); diff != "" {
+						t.Errorf("JSON round-trip diff (-want +got):\n%s", diff)
+					}
+				})
+			}
+			for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
+				t.Run(fmt.Sprint(status), func(t *testing.T) {
+					t.Parallel()
+					server, client, teardown := newMockServerAndClient(t)
+					t.Cleanup(teardown)
+					server.HandleFunc(route.path, func(w http.ResponseWriter, r *http.Request) {
+						w.WriteHeader(status)
+						_, _ = fmt.Fprint(w, `{"message":"access denied"}`)
+					})
+					got, resp, err := route.get(client)
+					var apiError *ErrorResponse
+					if !errors.As(err, &apiError) || apiError.Message != "access denied" {
+						t.Fatalf("error = %v, want API access denied error", err)
+					}
+					if resp == nil || resp.StatusCode != status {
+						t.Fatalf("response = %#v, want status %d", resp, status)
+					}
+					if diff := cmp.Diff(JobConcurrency{}, got); diff != "" {
+						t.Errorf("error result diff (-want +got):\n%s", diff)
+					}
+				})
+			}
+		})
 	}
 }
