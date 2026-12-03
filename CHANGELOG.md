@@ -1,3 +1,7 @@
+## Unreleased
+
+* Preserve pagination links across multiple HTTP Link header fields.
+
 ## [v5.36.0](https://github.com/buildkite/go-buildkite/compare/v5.35.0...v5.36.0) (2026-11-26)
 
 `GetJobLog` holds the whole log in memory. For large job logs, use `DownloadJobLog` or `DownloadJobLogByOrg`. They stream the log as plain text to an `io.Writer`.
