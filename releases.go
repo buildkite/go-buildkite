@@ -10,7 +10,7 @@ import (
 )
 
 // ReleasesService manages infrastructure registrations, observations and the
-// release artifact catalog. These artifacts are distinct from job artifacts.
+// release deployable catalog. Deployables are distinct from job artifacts.
 type ReleasesService struct {
 	client *Client
 }
@@ -35,13 +35,13 @@ type ReleaseComponentInstanceUpdate struct {
 	Name string `json:"name"`
 }
 
-type ReleaseArtifactUpdate struct {
+type ReleaseDeployableUpdate struct {
 	Name string `json:"name"`
 }
 
 type ReleaseComponentCreate struct {
-	Name     string             `json:"name"`
-	Artifact ReleaseArtifactRef `json:"artifact"`
+	Name       string               `json:"name"`
+	Deployable ReleaseDeployableRef `json:"deployable"`
 }
 
 // ReleaseComponentInstanceCreate registers a catalog Component on a Target.
@@ -57,13 +57,13 @@ type ReleaseComponentInstanceRegister struct {
 	TargetID string `json:"target_id"`
 }
 
-type ReleaseArtifactCreate struct {
+type ReleaseDeployableCreate struct {
 	Name string `json:"name"`
 }
 
 type ReleaseVersionPublish struct {
-	// Tag is a case-sensitive artifact identifier, sent as supplied. It does
-	// not uniquely identify a publication or verify the artifact's contents.
+	// Tag is a case-sensitive identifier, sent as supplied. It does
+	// not uniquely identify a publication or verify the deployable's contents.
 	Tag string `json:"tag"`
 	// An unset SourceBuild uses the agent OIDC token's build, if any.
 	// Null[ReleaseReference]() explicitly records no source build.
@@ -114,8 +114,8 @@ type ReleaseComponentInstanceRef struct {
 	Name   string           `json:"name,omitempty"`
 }
 
-// ReleaseArtifactRef selects an artifact by name or ID, never both.
-type ReleaseArtifactRef struct {
+// ReleaseDeployableRef selects a deployable by name or ID, never both.
+type ReleaseDeployableRef struct {
 	Name string `json:"name,omitempty"`
 	ID   string `json:"id,omitempty"`
 }
@@ -202,14 +202,14 @@ type ReleaseTarget struct {
 }
 
 type ReleaseComponent struct {
-	ID         string                 `json:"id"`
-	GraphQLID  string                 `json:"graphql_id,omitempty"`
-	Name       string                 `json:"name"`
-	Artifact   ReleaseArtifactSummary `json:"artifact"`
-	URL        string                 `json:"url"`
-	IDURL      string                 `json:"id_url"`
-	CreatedAt  *Timestamp             `json:"created_at"`
-	ArchivedAt *Timestamp             `json:"archived_at"`
+	ID         string                   `json:"id"`
+	GraphQLID  string                   `json:"graphql_id,omitempty"`
+	Name       string                   `json:"name"`
+	Deployable ReleaseDeployableSummary `json:"deployable"`
+	URL        string                   `json:"url"`
+	IDURL      string                   `json:"id_url"`
+	CreatedAt  *Timestamp               `json:"created_at"`
+	ArchivedAt *Timestamp               `json:"archived_at"`
 }
 
 type ReleaseComponentInstance struct {
@@ -224,13 +224,13 @@ type ReleaseComponentInstance struct {
 	ArchivedAt  *Timestamp `json:"archived_at"`
 }
 
-type ReleaseArtifactSummary struct {
+type ReleaseDeployableSummary struct {
 	ID        string `json:"id"`
 	GraphQLID string `json:"graphql_id,omitempty"`
 	Name      string `json:"name"`
 }
 
-type ReleaseArtifact struct {
+type ReleaseDeployable struct {
 	ID         string     `json:"id"`
 	GraphQLID  string     `json:"graphql_id,omitempty"`
 	Name       string     `json:"name"`
@@ -245,7 +245,7 @@ type ReleaseReference struct {
 	ID string `json:"id"`
 }
 
-type ReleaseArtifactVersion struct {
+type ReleaseDeployableVersion struct {
 	ID           string               `json:"id"`
 	GraphQLID    string               `json:"graphql_id,omitempty"`
 	Tag          *string              `json:"tag"`
@@ -353,21 +353,21 @@ func (r ReleaseComponentInstanceRef) path() (string, error) {
 	return parent + "/instances/" + releaseSegment(r.Name), nil
 }
 
-func (r ReleaseArtifactRef) path() (string, error) {
+func (r ReleaseDeployableRef) path() (string, error) {
 	if (r.ID == "") == (r.Name == "") {
-		return "", fmt.Errorf("artifact requires exactly one of name or ID")
+		return "", fmt.Errorf("deployable requires exactly one of name or ID")
 	}
 	if r.ID != "" {
-		return "artifacts/by-id/" + releaseSegment(r.ID), nil
+		return "deployables/by-id/" + releaseSegment(r.ID), nil
 	}
-	return "artifacts/" + releaseSegment(r.Name), nil
+	return "deployables/" + releaseSegment(r.Name), nil
 }
 
 func (r ReleaseVersionRef) path() (string, error) {
 	if r.ID == "" {
 		return "", fmt.Errorf("version requires an ID")
 	}
-	return "artifact-versions/by-id/" + releaseSegment(r.ID), nil
+	return "deployable-versions/by-id/" + releaseSegment(r.ID), nil
 }
 
 func releasesRead[T any](ctx context.Context, s *ReleasesService, org, path string, pathErr error, opt any) (T, *Response, error) {
@@ -452,24 +452,24 @@ func (s *ReleasesService) ListObservations(ctx context.Context, org string, ref 
 	return releasesRead[ReleasesPage[ReleaseObservation]](ctx, s, org, path+"/observations", err, opt)
 }
 
-func (s *ReleasesService) ListArtifacts(ctx context.Context, org string, opt *ReleasesListOptions) (ReleasesPage[ReleaseArtifact], *Response, error) {
-	return releasesRead[ReleasesPage[ReleaseArtifact]](ctx, s, org, "artifacts", nil, opt)
+func (s *ReleasesService) ListDeployables(ctx context.Context, org string, opt *ReleasesListOptions) (ReleasesPage[ReleaseDeployable], *Response, error) {
+	return releasesRead[ReleasesPage[ReleaseDeployable]](ctx, s, org, "deployables", nil, opt)
 }
 
-func (s *ReleasesService) GetArtifact(ctx context.Context, org string, ref ReleaseArtifactRef) (ReleaseArtifact, *Response, error) {
+func (s *ReleasesService) GetDeployable(ctx context.Context, org string, ref ReleaseDeployableRef) (ReleaseDeployable, *Response, error) {
 	path, err := ref.path()
-	return releasesRead[ReleaseArtifact](ctx, s, org, path, err, nil)
+	return releasesRead[ReleaseDeployable](ctx, s, org, path, err, nil)
 }
 
 // ListVersions lists publications newest first, including yanked and legacy rows.
-func (s *ReleasesService) ListVersions(ctx context.Context, org string, ref ReleaseArtifactRef, opt *ReleasesListOptions) (ReleasesPage[ReleaseArtifactVersion], *Response, error) {
+func (s *ReleasesService) ListVersions(ctx context.Context, org string, ref ReleaseDeployableRef, opt *ReleasesListOptions) (ReleasesPage[ReleaseDeployableVersion], *Response, error) {
 	path, err := ref.path()
-	return releasesRead[ReleasesPage[ReleaseArtifactVersion]](ctx, s, org, path+"/versions", err, opt)
+	return releasesRead[ReleasesPage[ReleaseDeployableVersion]](ctx, s, org, path+"/versions", err, opt)
 }
 
-func (s *ReleasesService) GetVersion(ctx context.Context, org string, ref ReleaseVersionRef) (ReleaseArtifactVersion, *Response, error) {
+func (s *ReleasesService) GetVersion(ctx context.Context, org string, ref ReleaseVersionRef) (ReleaseDeployableVersion, *Response, error) {
 	path, err := ref.path()
-	return releasesRead[ReleaseArtifactVersion](ctx, s, org, path, err, nil)
+	return releasesRead[ReleaseDeployableVersion](ctx, s, org, path, err, nil)
 }
 
 func (s *ReleasesService) CreateTarget(ctx context.Context, org string, input ReleaseTargetCreate) (ReleaseTarget, *Response, error) {
@@ -483,7 +483,7 @@ func (s *ReleasesService) UpdateTarget(ctx context.Context, org string, ref Rele
 	return releasesRequest[ReleaseTarget](ctx, s, http.MethodPatch, org, path, err, input)
 }
 
-// UpdateComponent renames an active or archived component by name or ID without changing its artifact binding.
+// UpdateComponent renames an active or archived component by name or ID without changing its deployable binding.
 func (s *ReleasesService) UpdateComponent(ctx context.Context, org string, ref ReleaseComponentRef, input ReleaseComponentUpdate) (ReleaseComponent, *Response, error) {
 	path, err := ref.path()
 	return releasesRequest[ReleaseComponent](ctx, s, http.MethodPatch, org, path, err, input)
@@ -496,14 +496,14 @@ func (s *ReleasesService) UpdateComponentInstance(ctx context.Context, org strin
 	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPatch, org, path, err, input)
 }
 
-// UpdateArtifact renames an active or archived artifact by name or ID without changing its publications.
-func (s *ReleasesService) UpdateArtifact(ctx context.Context, org string, ref ReleaseArtifactRef, input ReleaseArtifactUpdate) (ReleaseArtifact, *Response, error) {
+// UpdateDeployable renames an active or archived deployable by name or ID without changing its publications.
+func (s *ReleasesService) UpdateDeployable(ctx context.Context, org string, ref ReleaseDeployableRef, input ReleaseDeployableUpdate) (ReleaseDeployable, *Response, error) {
 	path, err := ref.path()
-	return releasesRequest[ReleaseArtifact](ctx, s, http.MethodPatch, org, path, err, input)
+	return releasesRequest[ReleaseDeployable](ctx, s, http.MethodPatch, org, path, err, input)
 }
 
 func (s *ReleasesService) CreateComponent(ctx context.Context, org string, input ReleaseComponentCreate) (ReleaseComponent, *Response, error) {
-	_, err := input.Artifact.path()
+	_, err := input.Deployable.path()
 	return releasesRequest[ReleaseComponent](ctx, s, http.MethodPost, org, "components", err, input)
 }
 
@@ -516,23 +516,23 @@ func (s *ReleasesService) RegisterComponentInstance(ctx context.Context, org str
 	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPost, org, "component-instances", nil, input)
 }
 
-func (s *ReleasesService) CreateArtifact(ctx context.Context, org string, input ReleaseArtifactCreate) (ReleaseArtifact, *Response, error) {
-	return releasesRequest[ReleaseArtifact](ctx, s, http.MethodPost, org, "artifacts", nil, input)
+func (s *ReleasesService) CreateDeployable(ctx context.Context, org string, input ReleaseDeployableCreate) (ReleaseDeployable, *Response, error) {
+	return releasesRequest[ReleaseDeployable](ctx, s, http.MethodPost, org, "deployables", nil, input)
 }
 
 // PublishVersion creates a new publication (HTTP 201), even for repeated tags
 // or identical requests. An ambiguous failure must not be retried automatically:
 // another successful POST creates another Version. It does not upload content.
-func (s *ReleasesService) PublishVersion(ctx context.Context, org string, artifact ReleaseArtifactRef, input ReleaseVersionPublish) (ReleaseArtifactVersion, *Response, error) {
-	path, err := artifact.path()
-	return releasesRequest[ReleaseArtifactVersion](ctx, s, http.MethodPost, org, path+"/versions", err, input)
+func (s *ReleasesService) PublishVersion(ctx context.Context, org string, deployable ReleaseDeployableRef, input ReleaseVersionPublish) (ReleaseDeployableVersion, *Response, error) {
+	path, err := deployable.path()
+	return releasesRequest[ReleaseDeployableVersion](ctx, s, http.MethodPost, org, path+"/versions", err, input)
 }
 
 // YankVersion marks only this publication. Repeated yanks preserve the original
 // time and reason; other Versions with the same tag are unaffected.
-func (s *ReleasesService) YankVersion(ctx context.Context, org string, ref ReleaseVersionRef, input ReleaseVersionYank) (ReleaseArtifactVersion, *Response, error) {
+func (s *ReleasesService) YankVersion(ctx context.Context, org string, ref ReleaseVersionRef, input ReleaseVersionYank) (ReleaseDeployableVersion, *Response, error) {
 	path, err := ref.path()
-	return releasesRequest[ReleaseArtifactVersion](ctx, s, http.MethodPost, org, path+"/yank", err, input)
+	return releasesRequest[ReleaseDeployableVersion](ctx, s, http.MethodPost, org, path+"/yank", err, input)
 }
 
 // AppendObservations reports 1–100 events in input order. The API returns 201
@@ -580,12 +580,12 @@ func (s *ReleasesService) UnarchiveComponentInstance(ctx context.Context, org st
 	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPost, org, path+"/unarchive", err, struct{}{})
 }
 
-func (s *ReleasesService) ArchiveArtifact(ctx context.Context, org string, ref ReleaseArtifactRef) (ReleaseArtifact, *Response, error) {
+func (s *ReleasesService) ArchiveDeployable(ctx context.Context, org string, ref ReleaseDeployableRef) (ReleaseDeployable, *Response, error) {
 	path, err := ref.path()
-	return releasesRequest[ReleaseArtifact](ctx, s, http.MethodPost, org, path+"/archive", err, struct{}{})
+	return releasesRequest[ReleaseDeployable](ctx, s, http.MethodPost, org, path+"/archive", err, struct{}{})
 }
 
-func (s *ReleasesService) UnarchiveArtifact(ctx context.Context, org string, ref ReleaseArtifactRef) (ReleaseArtifact, *Response, error) {
+func (s *ReleasesService) UnarchiveDeployable(ctx context.Context, org string, ref ReleaseDeployableRef) (ReleaseDeployable, *Response, error) {
 	path, err := ref.path()
-	return releasesRequest[ReleaseArtifact](ctx, s, http.MethodPost, org, path+"/unarchive", err, struct{}{})
+	return releasesRequest[ReleaseDeployable](ctx, s, http.MethodPost, org, path+"/unarchive", err, struct{}{})
 }
