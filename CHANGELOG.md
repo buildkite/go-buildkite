@@ -2,6 +2,8 @@
 
 The Releases API interfaces are in preview. This release renames Releases artifacts to deployables: the `ReleaseArtifact*` types are now `ReleaseDeployable*`, the artifact methods are now `ListDeployables`, `GetDeployable`, `CreateDeployable`, `UpdateDeployable`, `ArchiveDeployable` and `UnarchiveDeployable`, and `ReleaseComponent` and `ReleaseComponentCreate` use a `Deployable` field. Callers that use the preview API need updates.
 
+`ClusterToken`, `ClusterTokenCreate` and `ClusterTokenUpdate` are no longer comparable. Code that compares them with `==` or uses them as map keys no longer compiles.
+
 * Rename Releases artifacts to deployables [#461](https://github.com/buildkite/go-buildkite/pull/461) ([js-murph](https://github.com/js-murph))
 * Support cluster token permissions and queue bindings [#421](https://github.com/buildkite/go-buildkite/pull/421) ([swebb](https://github.com/swebb))
 * Retry using the rate limit that rejected the request [#459](https://github.com/buildkite/go-buildkite/pull/459) ([nethsix](https://github.com/nethsix))
