@@ -1,3 +1,13 @@
+## [v5.37.0](https://github.com/buildkite/go-buildkite/compare/v5.36.0...v5.37.0) (2026-12-07)
+
+The Releases API interfaces are in preview. This release renames Releases artifacts to deployables: the `ReleaseArtifact*` types are now `ReleaseDeployable*`, the artifact methods are now `ListDeployables`, `GetDeployable`, `CreateDeployable`, `UpdateDeployable`, `ArchiveDeployable` and `UnarchiveDeployable`, and `ReleaseComponent` and `ReleaseComponentCreate` use a `Deployable` field. Callers that use the preview API need updates.
+
+* Rename Releases artifacts to deployables [#461](https://github.com/buildkite/go-buildkite/pull/461) ([js-murph](https://github.com/js-murph))
+* Support cluster token permissions and queue bindings [#421](https://github.com/buildkite/go-buildkite/pull/421) ([swebb](https://github.com/swebb))
+* Retry using the rate limit that rejected the request [#459](https://github.com/buildkite/go-buildkite/pull/459) ([nethsix](https://github.com/nethsix))
+* Preserve merge queue and cancellation fields on builds [#460](https://github.com/buildkite/go-buildkite/pull/460) ([nethsix](https://github.com/nethsix))
+* Support Queue Insights wait statistics and publication alignment [#457](https://github.com/buildkite/go-buildkite/pull/457) ([zero51](https://github.com/zero51))
+
 ## [v5.36.0](https://github.com/buildkite/go-buildkite/compare/v5.35.0...v5.36.0) (2026-11-26)
 
 `GetJobLog` holds the whole log in memory. For large job logs, use `DownloadJobLog` or `DownloadJobLogByOrg`. They stream the log as plain text to an `io.Writer`.
