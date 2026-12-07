@@ -19,9 +19,9 @@ const releaseTestTag = " 2026.11-RC1/候補 "
 
 // Fixtures follow the API contract, including required nulls and omitted fields.
 const releaseTargetJSON = `{"id":"target-id","graphql_id":"opaque-target","name":"east","labels":{"region":"au","empty":"","space":" "},"url":"https://api.example/target","id_url":"https://api.example/target-id","created_at":"2026-09-20T01:02:03Z","archived_at":"2026-09-21T01:02:03Z"}`
-const releaseComponentJSON = `{"id":"component-id","graphql_id":"opaque-component","name":"api","artifact":{"id":"artifact-id","graphql_id":"opaque-artifact","name":"service"},"url":"https://api.example/component","id_url":"https://api.example/component-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
+const releaseComponentJSON = `{"id":"component-id","graphql_id":"opaque-component","name":"api","deployable":{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service"},"url":"https://api.example/component","id_url":"https://api.example/component-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
 const releaseInstanceJSON = `{"id":"instance-id","graphql_id":"opaque-instance","name":"api-blue","target_id":"target-id","component_id":"component-id","url":"https://api.example/instance","id_url":"https://api.example/instance-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
-const releaseArtifactJSON = `{"id":"artifact-id","graphql_id":"opaque-artifact","name":"service","url":"https://api.example/artifact","id_url":"https://api.example/artifact-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
+const releaseDeployableJSON = `{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service","url":"https://api.example/deployable","id_url":"https://api.example/deployable-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
 const releaseVersionJSON = `{"id":"version-id","graphql_id":"opaque-version","tag":"` + releaseTestTag + `","source_url":null,"source_build":null,"pull_requests":[{"url":"https://github.com/acme/api/pull/12","provider":"github","repository_url":"https://github.com/acme/api","id":"12"},{"url":"https://example.com/pr/2"}],"created_by":null,"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`
 const releaseStatusJSON = `{"target_id":"target-id","instance":"api-blue","instance_id":"instance-id","present":false,"active_tag":null,"last_active_tag":"` + releaseTestTag + `","first_seen_at":"2026-09-20T01:02:03Z","last_seen_at":"2026-09-21T01:02:03Z","sequence":9007199254740993,"catalog_resolution":{"status":"unknown","reason":"instance_absent"}}`
 const releaseObservationJSON = `{"id":"observation-id","graphql_id":"opaque-observation","target_id":"target-id","sequence":9007199254740993,"event_id":"` + releaseTestID + `","type":"ComponentInstanceVersionObserved","instance":"api-blue","tag":"` + releaseTestTag + `","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z","catalog_resolution":{"status":"resolved","reason":null}}`
@@ -46,19 +46,19 @@ var (
 	}
 	releaseComponent = ReleaseComponent{
 		ID: "component-id", GraphQLID: "opaque-component", Name: "api",
-		Artifact: ReleaseArtifactSummary{ID: "artifact-id", GraphQLID: "opaque-artifact", Name: "service"},
-		URL:      "https://api.example/component", IDURL: "https://api.example/component-id", CreatedAt: releaseCreatedAt,
+		Deployable: ReleaseDeployableSummary{ID: "deployable-id", GraphQLID: "opaque-deployable", Name: "service"},
+		URL:        "https://api.example/component", IDURL: "https://api.example/component-id", CreatedAt: releaseCreatedAt,
 	}
 	releaseInstance = ReleaseComponentInstance{
 		ID: "instance-id", GraphQLID: "opaque-instance", Name: "api-blue",
 		TargetID: "target-id", ComponentID: "component-id",
 		URL: "https://api.example/instance", IDURL: "https://api.example/instance-id", CreatedAt: releaseCreatedAt,
 	}
-	releaseArtifact = ReleaseArtifact{
-		ID: "artifact-id", GraphQLID: "opaque-artifact", Name: "service",
-		URL: "https://api.example/artifact", IDURL: "https://api.example/artifact-id", CreatedAt: releaseCreatedAt,
+	releaseDeployable = ReleaseDeployable{
+		ID: "deployable-id", GraphQLID: "opaque-deployable", Name: "service",
+		URL: "https://api.example/deployable", IDURL: "https://api.example/deployable-id", CreatedAt: releaseCreatedAt,
 	}
-	releaseVersion = ReleaseArtifactVersion{
+	releaseVersion = ReleaseDeployableVersion{
 		ID: "version-id", GraphQLID: "opaque-version", Tag: &releaseTag,
 		PullRequests: []ReleasePullRequest{
 			{URL: "https://github.com/acme/api/pull/12", Provider: "github", RepositoryURL: "https://github.com/acme/api", ID: "12"},
@@ -271,52 +271,52 @@ func TestReleasesService_ListObservations(t *testing.T) {
 	assertReleaseResponse(t, got, want, releaseTestPage(releaseObservationJSON))
 }
 
-func TestReleasesService_ListArtifacts(t *testing.T) {
+func TestReleasesService_ListDeployables(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/artifacts", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/deployables", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodGet)
 		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25"})
-		_, _ = fmt.Fprint(w, releaseTestPage(releaseArtifactJSON))
+		_, _ = fmt.Fprint(w, releaseTestPage(releaseDeployableJSON))
 	})
-	got, _, err := client.Releases.ListArtifacts(context.Background(), "acme", &ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25})
+	got, _, err := client.Releases.ListDeployables(context.Background(), "acme", &ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReleasesPage[ReleaseArtifact]{Items: []ReleaseArtifact{releaseArtifact}, Links: releaseLinks}
-	assertReleaseResponse(t, got, want, releaseTestPage(releaseArtifactJSON))
+	want := ReleasesPage[ReleaseDeployable]{Items: []ReleaseDeployable{releaseDeployable}, Links: releaseLinks}
+	assertReleaseResponse(t, got, want, releaseTestPage(releaseDeployableJSON))
 }
 
-func TestReleasesService_GetArtifact(t *testing.T) {
+func TestReleasesService_GetDeployable(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/artifacts/service", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/deployables/service", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodGet)
-		_, _ = fmt.Fprint(w, releaseArtifactJSON)
+		_, _ = fmt.Fprint(w, releaseDeployableJSON)
 	})
-	got, _, err := client.Releases.GetArtifact(context.Background(), "acme", ReleaseArtifactRef{Name: "service"})
+	got, _, err := client.Releases.GetDeployable(context.Background(), "acme", ReleaseDeployableRef{Name: "service"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertReleaseResponse(t, got, releaseArtifact, releaseArtifactJSON)
+	assertReleaseResponse(t, got, releaseDeployable, releaseDeployableJSON)
 }
 
 func TestReleasesService_ListVersions(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/artifacts/by-id/"+releaseTestID+"/versions", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/deployables/by-id/"+releaseTestID+"/versions", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodGet)
 		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25"})
 		_, _ = fmt.Fprint(w, releaseTestPage(releaseVersionJSON))
 	})
-	got, _, err := client.Releases.ListVersions(context.Background(), "acme", ReleaseArtifactRef{ID: releaseTestID}, &ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25})
+	got, _, err := client.Releases.ListVersions(context.Background(), "acme", ReleaseDeployableRef{ID: releaseTestID}, &ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReleasesPage[ReleaseArtifactVersion]{Items: []ReleaseArtifactVersion{releaseVersion}, Links: releaseLinks}
+	want := ReleasesPage[ReleaseDeployableVersion]{Items: []ReleaseDeployableVersion{releaseVersion}, Links: releaseLinks}
 	assertReleaseResponse(t, got, want, releaseTestPage(releaseVersionJSON))
 }
 
@@ -412,13 +412,13 @@ func TestReleasesService_RenameRegistrations(t *testing.T) {
 			},
 		},
 		{
-			name: "artifact", path: "artifacts", body: `{"name":"service"}`, response: releaseArtifactJSON, want: releaseArtifact,
+			name: "deployable", path: "deployables", body: `{"name":"service"}`, response: releaseDeployableJSON, want: releaseDeployable,
 			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
-				ref := ReleaseArtifactRef{Name: "old"}
+				ref := ReleaseDeployableRef{Name: "old"}
 				if byID {
-					ref = ReleaseArtifactRef{ID: releaseTestID}
+					ref = ReleaseDeployableRef{ID: releaseTestID}
 				}
-				return s.UpdateArtifact(ctx, "acme", ref, ReleaseArtifactUpdate{Name: "service"})
+				return s.UpdateDeployable(ctx, "acme", ref, ReleaseDeployableUpdate{Name: "service"})
 			},
 		},
 	} {
@@ -454,11 +454,11 @@ func TestReleasesService_CreateComponent(t *testing.T) {
 	t.Cleanup(teardown)
 	server.HandleFunc("/v2/organizations/acme/components", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{"name":"api","artifact":{"id":"artifact-id"}}`)
+		assertRequestJSON(t, r, `{"name":"api","deployable":{"id":"deployable-id"}}`)
 		w.WriteHeader(http.StatusCreated)
 		_, _ = fmt.Fprint(w, releaseComponentJSON)
 	})
-	got, resp, err := client.Releases.CreateComponent(context.Background(), "acme", ReleaseComponentCreate{Name: "api", Artifact: ReleaseArtifactRef{ID: "artifact-id"}})
+	got, resp, err := client.Releases.CreateComponent(context.Background(), "acme", ReleaseComponentCreate{Name: "api", Deployable: ReleaseDeployableRef{ID: "deployable-id"}})
 	if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
 		t.Fatalf("response=%#v, error=%v", resp, err)
 	}
@@ -499,39 +499,39 @@ func TestReleasesService_RegisterComponentInstance(t *testing.T) {
 	assertReleaseResponse(t, got, releaseInstance, releaseInstanceJSON)
 }
 
-func TestReleasesService_CreateArtifact(t *testing.T) {
+func TestReleasesService_CreateDeployable(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/artifacts", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/deployables", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodPost)
 		assertRequestJSON(t, r, `{"name":"service"}`)
 		w.WriteHeader(http.StatusCreated)
-		_, _ = fmt.Fprint(w, releaseArtifactJSON)
+		_, _ = fmt.Fprint(w, releaseDeployableJSON)
 	})
-	got, resp, err := client.Releases.CreateArtifact(context.Background(), "acme", ReleaseArtifactCreate{Name: "service"})
+	got, resp, err := client.Releases.CreateDeployable(context.Background(), "acme", ReleaseDeployableCreate{Name: "service"})
 	if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
 		t.Fatalf("response=%#v, error=%v", resp, err)
 	}
-	assertReleaseResponse(t, got, releaseArtifact, releaseArtifactJSON)
+	assertReleaseResponse(t, got, releaseDeployable, releaseDeployableJSON)
 }
 
 func TestReleasesService_PublishVersion(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		name     string
-		artifact ReleaseArtifactRef
-		path     string
-		input    ReleaseVersionPublish
-		request  string
+		name       string
+		deployable ReleaseDeployableRef
+		path       string
+		input      ReleaseVersionPublish
+		request    string
 	}{
 		{
-			name: "Artifact name", artifact: ReleaseArtifactRef{Name: "service"}, path: "artifacts/service/versions",
+			name: "Deployable name", deployable: ReleaseDeployableRef{Name: "service"}, path: "deployables/service/versions",
 			input:   ReleaseVersionPublish{Tag: releaseTestTag, SourceBuild: Some(ReleaseReference{ID: "build-id"}), PullRequests: []ReleasePullRequest{{URL: "https://example.com/pr/2"}}},
 			request: `{"tag":"` + releaseTestTag + `","source_build":{"id":"build-id"},"pull_requests":[{"url":"https://example.com/pr/2"}]}`,
 		},
 		{
-			name: "Artifact ID", artifact: ReleaseArtifactRef{ID: releaseTestID}, path: "artifacts/by-id/" + releaseTestID + "/versions",
+			name: "Deployable ID", deployable: ReleaseDeployableRef{ID: releaseTestID}, path: "deployables/by-id/" + releaseTestID + "/versions",
 			input: ReleaseVersionPublish{Tag: releaseTestTag}, request: `{"tag":"` + releaseTestTag + `"}`,
 		},
 	} {
@@ -548,7 +548,7 @@ func TestReleasesService_PublishVersion(t *testing.T) {
 				w.WriteHeader(http.StatusCreated)
 				_, _ = fmt.Fprint(w, releaseVersionJSON)
 			})
-			got, resp, err := client.Releases.PublishVersion(context.Background(), "acme", tt.artifact, tt.input)
+			got, resp, err := client.Releases.PublishVersion(context.Background(), "acme", tt.deployable, tt.input)
 			if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
 				t.Fatalf("response=%#v, error=%v", resp, err)
 			}
@@ -561,7 +561,7 @@ func TestReleasesService_YankVersion(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/artifact-versions/by-id/"+releaseTestID+"/yank", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/deployable-versions/by-id/"+releaseTestID+"/yank", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodPost)
 		assertRequestJSON(t, r, `{"reason":"withdrawn"}`)
 		_, _ = fmt.Fprint(w, releaseVersionJSON)
@@ -669,36 +669,36 @@ func TestReleasesService_UnarchiveComponentInstance(t *testing.T) {
 	assertReleaseResponse(t, got, releaseInstance, releaseInstanceJSON)
 }
 
-func TestReleasesService_ArchiveArtifact(t *testing.T) {
+func TestReleasesService_ArchiveDeployable(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/artifacts/service/archive", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/deployables/service/archive", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodPost)
 		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseArtifactJSON)
+		_, _ = fmt.Fprint(w, releaseDeployableJSON)
 	})
-	got, _, err := client.Releases.ArchiveArtifact(context.Background(), "acme", ReleaseArtifactRef{Name: "service"})
+	got, _, err := client.Releases.ArchiveDeployable(context.Background(), "acme", ReleaseDeployableRef{Name: "service"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertReleaseResponse(t, got, releaseArtifact, releaseArtifactJSON)
+	assertReleaseResponse(t, got, releaseDeployable, releaseDeployableJSON)
 }
 
-func TestReleasesService_UnarchiveArtifact(t *testing.T) {
+func TestReleasesService_UnarchiveDeployable(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/artifacts/by-id/"+releaseTestID+"/unarchive", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/deployables/by-id/"+releaseTestID+"/unarchive", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodPost)
 		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseArtifactJSON)
+		_, _ = fmt.Fprint(w, releaseDeployableJSON)
 	})
-	got, _, err := client.Releases.UnarchiveArtifact(context.Background(), "acme", ReleaseArtifactRef{ID: releaseTestID})
+	got, _, err := client.Releases.UnarchiveDeployable(context.Background(), "acme", ReleaseDeployableRef{ID: releaseTestID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertReleaseResponse(t, got, releaseArtifact, releaseArtifactJSON)
+	assertReleaseResponse(t, got, releaseDeployable, releaseDeployableJSON)
 }
 
 func TestReleasesService_PublicationFailureIsNotRetried(t *testing.T) {
@@ -708,7 +708,7 @@ func TestReleasesService_PublicationFailureIsNotRetried(t *testing.T) {
 			calls := 0
 			server, client, teardown := newMockServerAndClient(t)
 			t.Cleanup(teardown)
-			server.HandleFunc("/v2/organizations/acme/artifacts/service/versions", func(w http.ResponseWriter, r *http.Request) {
+			server.HandleFunc("/v2/organizations/acme/deployables/service/versions", func(w http.ResponseWriter, r *http.Request) {
 				testMethod(t, r, http.MethodPost)
 				calls++
 				w.WriteHeader(status)
@@ -718,7 +718,7 @@ func TestReleasesService_PublicationFailureIsNotRetried(t *testing.T) {
 					_, _ = fmt.Fprint(w, `{"message":"outcome unknown"}`)
 				}
 			})
-			_, _, err := client.Releases.PublishVersion(context.Background(), "acme", ReleaseArtifactRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag})
+			_, _, err := client.Releases.PublishVersion(context.Background(), "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag})
 			if err == nil || calls != 1 {
 				t.Fatalf("error=%v, requests=%d; an ambiguous publication must not be replayed", err, calls)
 			}
@@ -752,19 +752,19 @@ func TestReleasesService_OptionalFields(t *testing.T) {
 			},
 		},
 		{
-			name: "explicit null provenance", path: "artifacts/service/versions", request: `{"tag":"` + releaseTestTag + `","source_build":null,"source_url":null}`,
+			name: "explicit null provenance", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_build":null,"source_url":null}`,
 			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.PublishVersion(ctx, "acme", ReleaseArtifactRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceURL: Null[string]()})
+				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceURL: Null[string]()})
 			},
 		},
 		{
-			name: "empty source", path: "artifacts/service/versions", request: `{"tag":"` + releaseTestTag + `","source_url":""}`,
+			name: "empty source", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_url":""}`,
 			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.PublishVersion(ctx, "acme", ReleaseArtifactRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceURL: Some("")})
+				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceURL: Some("")})
 			},
 		},
 		{
-			name: "omitted yank reason", path: "artifact-versions/by-id/" + releaseTestID + "/yank", request: `{}`,
+			name: "omitted yank reason", path: "deployable-versions/by-id/" + releaseTestID + "/yank", request: `{}`,
 			call: func(s *ReleasesService) (any, *Response, error) {
 				return s.YankVersion(ctx, "acme", ReleaseVersionRef{ID: releaseTestID}, ReleaseVersionYank{})
 			},
@@ -861,17 +861,17 @@ func TestReleasesService_InvalidSelectors(t *testing.T) {
 		{name: "component instance ID with target", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.GetComponentInstance(ctx, "acme", ReleaseComponentInstanceRef{ID: releaseTestID, Target: ReleaseTargetRef{Name: "east"}})
 		}},
-		{name: "versions conflicting artifact selectors", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.ListVersions(ctx, "acme", ReleaseArtifactRef{ID: releaseTestID, Name: "api"}, nil)
+		{name: "versions conflicting deployable selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.ListVersions(ctx, "acme", ReleaseDeployableRef{ID: releaseTestID, Name: "api"}, nil)
 		}},
 		{name: "version missing ID", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.GetVersion(ctx, "acme", ReleaseVersionRef{})
 		}},
-		{name: "create component missing artifact", call: func(s *ReleasesService) (any, *Response, error) {
+		{name: "create component missing deployable", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.CreateComponent(ctx, "acme", ReleaseComponentCreate{Name: "api"})
 		}},
-		{name: "create component conflicting artifact selectors", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.CreateComponent(ctx, "acme", ReleaseComponentCreate{Name: "api", Artifact: ReleaseArtifactRef{ID: releaseTestID, Name: "api"}})
+		{name: "create component conflicting deployable selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.CreateComponent(ctx, "acme", ReleaseComponentCreate{Name: "api", Deployable: ReleaseDeployableRef{ID: releaseTestID, Name: "api"}})
 		}},
 		{name: "create component instance missing target", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.CreateComponentInstance(ctx, "acme", ReleaseTargetRef{}, ReleaseComponentInstanceCreate{})
@@ -969,13 +969,13 @@ func TestReleasesService_GetVersion(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		body string
-		want ReleaseArtifactVersion
+		want ReleaseDeployableVersion
 	}{
 		{name: "published", body: releaseVersionJSON, want: releaseVersion},
 		{
 			name: "yanked provenance",
 			body: `{"id":"version-id","tag":"` + releaseTestTag + `","source_url":"opaque source","source_build":{"id":"build-id"},"pull_requests":[],"created_by":{"id":"user-id","graphql_id":"opaque-user","name":null,"email":"person@example.com","avatar_url":null,"created_at":"2026-09-20T01:02:03Z"},"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":true,"yanked_at":"2026-09-21T01:02:03Z","yank_reason":"withdrawn"}`,
-			want: ReleaseArtifactVersion{
+			want: ReleaseDeployableVersion{
 				ID: "version-id", Tag: &releaseTag, SourceURL: &source, SourceBuild: &ReleaseReference{ID: "build-id"},
 				PullRequests: []ReleasePullRequest{},
 				CreatedBy:    &ReleaseCreator{ID: "user-id", GraphQLID: "opaque-user", Email: &email, CreatedAt: releaseCreatedAt},
@@ -986,7 +986,7 @@ func TestReleasesService_GetVersion(t *testing.T) {
 		{
 			name: "legacy tagless publication",
 			body: `{"id":"legacy-id","tag":null,"source_url":null,"source_build":null,"pull_requests":[],"created_by":null,"url":"https://api.example/legacy","id_url":"https://api.example/legacy","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`,
-			want: ReleaseArtifactVersion{
+			want: ReleaseDeployableVersion{
 				ID: "legacy-id", PullRequests: []ReleasePullRequest{},
 				URL: "https://api.example/legacy", IDURL: "https://api.example/legacy", CreatedAt: releaseCreatedAt,
 			},
@@ -996,7 +996,7 @@ func TestReleasesService_GetVersion(t *testing.T) {
 			t.Parallel()
 			server, client, teardown := newMockServerAndClient(t)
 			t.Cleanup(teardown)
-			server.HandleFunc("/v2/organizations/acme/artifact-versions/by-id/"+releaseTestID, func(w http.ResponseWriter, r *http.Request) {
+			server.HandleFunc("/v2/organizations/acme/deployable-versions/by-id/"+releaseTestID, func(w http.ResponseWriter, r *http.Request) {
 				testMethod(t, r, http.MethodGet)
 				_, _ = fmt.Fprint(w, tt.body)
 			})
