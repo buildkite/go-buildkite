@@ -18,11 +18,11 @@ const releaseTestID = "019a1dd8-a49b-70c5-99b8-b8f9f0ed6824"
 const releaseTestTag = " 2026.11-RC1/候補 "
 
 // Fixtures follow the API contract, including required nulls and omitted fields.
-const releaseResourceJSON = `{"id":"resource-id","graphql_id":"opaque-resource","name":"shard-018-agent-edge","deployable":{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service"},"labels":{"region":"au","empty":"","space":" "},"url":"https://api.example/resource","id_url":"https://api.example/resource-id","created_at":"2026-09-20T01:02:03Z","archived_at":"2026-09-21T01:02:03Z"}`
+const releaseResourceJSON = `{"id":"resource-id","graphql_id":"opaque-resource","name":"checkout-blue","deployable":{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service"},"labels":{"region":"au","empty":"","space":" "},"url":"https://api.example/resource","id_url":"https://api.example/resource-id","created_at":"2026-09-20T01:02:03Z","archived_at":"2026-09-21T01:02:03Z"}`
 const releaseDeployableJSON = `{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service","url":"https://api.example/deployable","id_url":"https://api.example/deployable-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
 const releaseVersionJSON = `{"id":"version-id","graphql_id":"opaque-version","tag":"` + releaseTestTag + `","source_url":null,"source_build":null,"pull_requests":[{"url":"https://github.com/acme/api/pull/12","provider":"github","repository_url":"https://github.com/acme/api","id":"12"},{"url":"https://example.com/pr/2"}],"created_by":null,"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`
-const releaseStatusJSON = `{"resource":"shard-018-agent-edge","resource_id":"resource-id","active_version_id":"version-id","first_seen_at":"2026-09-20T01:02:03Z","last_seen_at":"2026-09-21T01:02:03Z","sequence":9007199254740993}`
-const releaseObservationJSON = `{"id":"observation-id","graphql_id":"opaque-observation","resource":"shard-018-agent-edge","resource_id":"resource-id","sequence":9007199254740993,"event_id":"` + releaseTestID + `","type":"ResourceVersionObserved","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z"}`
+const releaseStatusJSON = `{"resource":"checkout-blue","resource_id":"resource-id","active_version_id":"version-id","first_seen_at":"2026-09-20T01:02:03Z","last_seen_at":"2026-09-21T01:02:03Z","sequence":9007199254740993}`
+const releaseObservationJSON = `{"id":"observation-id","graphql_id":"opaque-observation","resource":"checkout-blue","resource_id":"resource-id","sequence":9007199254740993,"event_id":"` + releaseTestID + `","type":"ResourceVersionObserved","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z"}`
 
 func releaseTestPage(item string) string {
 	return `{"items":[` + item + `],"links":{"self":"https://api.example/self","first":"https://api.example/first","prev":"https://api.example/prev","next":"https://api.example/next?after=opaque%2Bcursor"}}`
@@ -36,7 +36,7 @@ var (
 	releaseVersionID        = "version-id"
 	releaseSequence   int64 = 9007199254740993
 	releaseResource         = ReleaseResource{
-		ID: "resource-id", GraphQLID: "opaque-resource", Name: "shard-018-agent-edge",
+		ID: "resource-id", GraphQLID: "opaque-resource", Name: "checkout-blue",
 		Deployable: ReleaseDeployableSummary{ID: "deployable-id", GraphQLID: "opaque-deployable", Name: "service"},
 		Labels:     map[string]string{"region": "au", "empty": "", "space": " "},
 		URL:        "https://api.example/resource", IDURL: "https://api.example/resource-id",
@@ -55,11 +55,11 @@ var (
 		URL: "https://api.example/version", IDURL: "https://api.example/version-id", CreatedAt: releaseCreatedAt,
 	}
 	releaseStatus = ReleaseResourceStatus{
-		Resource: "shard-018-agent-edge", ResourceID: "resource-id", ActiveVersionID: &releaseVersionID,
+		Resource: "checkout-blue", ResourceID: "resource-id", ActiveVersionID: &releaseVersionID,
 		FirstSeenAt: releaseCreatedAt, LastSeenAt: releaseLaterAt, Sequence: &releaseSequence,
 	}
 	releaseObservation = ReleaseResourceObservation{
-		ID: "observation-id", GraphQLID: "opaque-observation", Resource: "shard-018-agent-edge", ResourceID: "resource-id",
+		ID: "observation-id", GraphQLID: "opaque-observation", Resource: "checkout-blue", ResourceID: "resource-id",
 		Sequence: 9007199254740993, EventID: releaseTestID, Type: ReleaseResourceVersionObserved, VersionID: "version-id",
 		OccurredAt: releaseCreatedAt, RecordedAt: releaseRecordedAt,
 	}
@@ -133,11 +133,11 @@ func TestReleasesService_GetResourceStatus(t *testing.T) {
 		body string
 		want ReleaseResourceStatus
 	}{
-		{name: "observed", ref: ReleaseResourceRef{Name: "shard-018-agent-edge"}, path: "releases/resources/shard-018-agent-edge/status", body: releaseStatusJSON, want: releaseStatus},
+		{name: "observed", ref: ReleaseResourceRef{Name: "checkout-blue"}, path: "releases/resources/checkout-blue/status", body: releaseStatusJSON, want: releaseStatus},
 		{
 			name: "never observed", ref: ReleaseResourceRef{ID: releaseTestID}, path: "releases/resources/by-id/" + releaseTestID + "/status",
-			body: `{"resource":"shard-018-agent-edge","resource_id":"resource-id","active_version_id":null,"first_seen_at":null,"last_seen_at":null,"sequence":null}`,
-			want: ReleaseResourceStatus{Resource: "shard-018-agent-edge", ResourceID: "resource-id"},
+			body: `{"resource":"checkout-blue","resource_id":"resource-id","active_version_id":null,"first_seen_at":null,"last_seen_at":null,"sequence":null}`,
+			want: ReleaseResourceStatus{Resource: "checkout-blue", ResourceID: "resource-id"},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -166,8 +166,8 @@ func TestReleasesService_ListResourceObservations(t *testing.T) {
 	}{
 		{
 			name:  "one Resource",
-			opt:   &ReleasesResourceObservationListOptions{ReleasesListOptions: ReleasesListOptions{Before: "prior"}, Resource: "shard-018-agent-edge", Type: ReleaseResourceVersionObserved},
-			query: values{"before": "prior", "resource": "shard-018-agent-edge", "type": "ResourceVersionObserved"},
+			opt:   &ReleasesResourceObservationListOptions{ReleasesListOptions: ReleasesListOptions{Before: "prior"}, Resource: "checkout-blue", Type: ReleaseResourceVersionObserved},
+			query: values{"before": "prior", "resource": "checkout-blue", "type": "ResourceVersionObserved"},
 		},
 		{name: "Resource ID", opt: &ReleasesResourceObservationListOptions{ResourceID: releaseTestID}, query: values{"resource_id": releaseTestID}},
 		{name: "every Resource", query: values{}},
@@ -197,12 +197,12 @@ func TestReleasesService_CreateResource(t *testing.T) {
 	t.Cleanup(teardown)
 	server.HandleFunc("/v2/organizations/acme/releases/resources", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{"name":"shard-018-agent-edge","deployable":{"id":"deployable-id"},"labels":{"region":"au"}}`)
+		assertRequestJSON(t, r, `{"name":"checkout-blue","deployable":{"id":"deployable-id"},"labels":{"region":"au"}}`)
 		w.WriteHeader(http.StatusCreated)
 		_, _ = fmt.Fprint(w, releaseResourceJSON)
 	})
 	got, resp, err := client.Releases.CreateResource(context.Background(), "acme", ReleaseResourceCreate{
-		Name: "shard-018-agent-edge", Deployable: ReleaseDeployableRef{ID: "deployable-id"}, Labels: map[string]string{"region": "au"},
+		Name: "checkout-blue", Deployable: ReleaseDeployableRef{ID: "deployable-id"}, Labels: map[string]string{"region": "au"},
 	})
 	if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
 		t.Fatalf("response=%#v, error=%v", resp, err)
@@ -297,8 +297,8 @@ func TestReleasesService_ArchiveResource(t *testing.T) {
 		{name: "archive by ID", path: "releases/resources/by-id/" + releaseTestID + "/archive", call: func(s *ReleasesService) (ReleaseResource, *Response, error) {
 			return s.ArchiveResource(context.Background(), "acme", ReleaseResourceRef{ID: releaseTestID})
 		}},
-		{name: "unarchive by name", path: "releases/resources/shard-018-agent-edge/unarchive", call: func(s *ReleasesService) (ReleaseResource, *Response, error) {
-			return s.UnarchiveResource(context.Background(), "acme", ReleaseResourceRef{Name: "shard-018-agent-edge"})
+		{name: "unarchive by name", path: "releases/resources/checkout-blue/unarchive", call: func(s *ReleasesService) (ReleaseResource, *Response, error) {
+			return s.UnarchiveResource(context.Background(), "acme", ReleaseResourceRef{Name: "checkout-blue"})
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -605,13 +605,13 @@ func TestReleasesService_ResourceObservationBatch(t *testing.T) {
 	for _, status := range []int{201, 200, 404, 409, 422, 500} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			calls := 0
-			response := `[{"created":false,` + releaseObservationJSON[1:] + `,{"id":"second","resource":"shard-019-agent-edge","resource_id":"` + releaseTestID + `","sequence":1,"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ResourceVersionObserved","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z","created":true}]`
+			response := `[{"created":false,` + releaseObservationJSON[1:] + `,{"id":"second","resource":"checkout-green","resource_id":"` + releaseTestID + `","sequence":1,"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ResourceVersionObserved","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z","created":true}]`
 			server, client, teardown := newMockServerAndClient(t)
 			t.Cleanup(teardown)
 			server.HandleFunc("/v2/organizations/acme/releases/observations", func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				testMethod(t, r, http.MethodPost)
-				assertRequestJSON(t, r, `{"events":[{"event_id":"`+releaseTestID+`","type":"ResourceVersionObserved","resource":"shard-018-agent-edge","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z"},{"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ResourceVersionObserved","resource_id":"`+releaseTestID+`","version_id":"version-id"}]}`)
+				assertRequestJSON(t, r, `{"events":[{"event_id":"`+releaseTestID+`","type":"ResourceVersionObserved","resource":"checkout-blue","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z"},{"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ResourceVersionObserved","resource_id":"`+releaseTestID+`","version_id":"version-id"}]}`)
 				w.WriteHeader(status)
 				if status < 300 {
 					_, _ = fmt.Fprint(w, response)
@@ -620,7 +620,7 @@ func TestReleasesService_ResourceObservationBatch(t *testing.T) {
 				}
 			})
 			got, resp, err := client.Releases.AppendResourceObservations(context.Background(), "acme", []ReleaseResourceObservationCreate{
-				{EventID: releaseTestID, Type: ReleaseResourceVersionObserved, Resource: "shard-018-agent-edge", VersionID: "version-id", OccurredAt: releaseCreatedAt},
+				{EventID: releaseTestID, Type: ReleaseResourceVersionObserved, Resource: "checkout-blue", VersionID: "version-id", OccurredAt: releaseCreatedAt},
 				{EventID: "019a1dd8-a49b-70c5-99b8-b8f9f0ed6825", Type: ReleaseResourceVersionObserved, ResourceID: releaseTestID, VersionID: "version-id"},
 			})
 			if resp == nil || resp.StatusCode != status || calls != 1 {
@@ -634,7 +634,7 @@ func TestReleasesService_ResourceObservationBatch(t *testing.T) {
 					{ReleaseResourceObservation: releaseObservation, Created: false},
 					{
 						ReleaseResourceObservation: ReleaseResourceObservation{
-							ID: "second", Resource: "shard-019-agent-edge", ResourceID: releaseTestID, Sequence: 1,
+							ID: "second", Resource: "checkout-green", ResourceID: releaseTestID, Sequence: 1,
 							EventID: "019a1dd8-a49b-70c5-99b8-b8f9f0ed6825", Type: ReleaseResourceVersionObserved, VersionID: "version-id",
 							OccurredAt: releaseCreatedAt, RecordedAt: releaseRecordedAt,
 						},
