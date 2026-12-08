@@ -18,41 +18,29 @@ const releaseTestID = "019a1dd8-a49b-70c5-99b8-b8f9f0ed6824"
 const releaseTestTag = " 2026.11-RC1/候補 "
 
 // Fixtures follow the API contract, including required nulls and omitted fields.
-const releaseTargetJSON = `{"id":"target-id","graphql_id":"opaque-target","name":"east","labels":{"region":"au","empty":"","space":" "},"url":"https://api.example/target","id_url":"https://api.example/target-id","created_at":"2026-09-20T01:02:03Z","archived_at":"2026-09-21T01:02:03Z"}`
-const releaseComponentJSON = `{"id":"component-id","graphql_id":"opaque-component","name":"api","deployable":{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service"},"url":"https://api.example/component","id_url":"https://api.example/component-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
-const releaseInstanceJSON = `{"id":"instance-id","graphql_id":"opaque-instance","name":"api-blue","target_id":"target-id","component_id":"component-id","url":"https://api.example/instance","id_url":"https://api.example/instance-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
+const releaseResourceJSON = `{"id":"resource-id","graphql_id":"opaque-resource","name":"shard-018-agent-edge","deployable":{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service"},"labels":{"region":"au","empty":"","space":" "},"url":"https://api.example/resource","id_url":"https://api.example/resource-id","created_at":"2026-09-20T01:02:03Z","archived_at":"2026-09-21T01:02:03Z"}`
 const releaseDeployableJSON = `{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service","url":"https://api.example/deployable","id_url":"https://api.example/deployable-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
 const releaseVersionJSON = `{"id":"version-id","graphql_id":"opaque-version","tag":"` + releaseTestTag + `","source_url":null,"source_build":null,"pull_requests":[{"url":"https://github.com/acme/api/pull/12","provider":"github","repository_url":"https://github.com/acme/api","id":"12"},{"url":"https://example.com/pr/2"}],"created_by":null,"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`
-const releaseStatusJSON = `{"target_id":"target-id","instance":"api-blue","instance_id":"instance-id","present":false,"active_tag":null,"last_active_tag":"` + releaseTestTag + `","first_seen_at":"2026-09-20T01:02:03Z","last_seen_at":"2026-09-21T01:02:03Z","sequence":9007199254740993,"catalog_resolution":{"status":"unknown","reason":"instance_absent"}}`
-const releaseObservationJSON = `{"id":"observation-id","graphql_id":"opaque-observation","target_id":"target-id","sequence":9007199254740993,"event_id":"` + releaseTestID + `","type":"ComponentInstanceVersionObserved","instance":"api-blue","tag":"` + releaseTestTag + `","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z","catalog_resolution":{"status":"resolved","reason":null}}`
+const releaseStatusJSON = `{"resource":"shard-018-agent-edge","resource_id":"resource-id","active_version_id":"version-id","first_seen_at":"2026-09-20T01:02:03Z","last_seen_at":"2026-09-21T01:02:03Z","sequence":9007199254740993}`
+const releaseObservationJSON = `{"id":"observation-id","graphql_id":"opaque-observation","resource":"shard-018-agent-edge","resource_id":"resource-id","sequence":9007199254740993,"event_id":"` + releaseTestID + `","type":"ResourceVersionObserved","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z"}`
 
 func releaseTestPage(item string) string {
 	return `{"items":[` + item + `],"links":{"self":"https://api.example/self","first":"https://api.example/first","prev":"https://api.example/prev","next":"https://api.example/next?after=opaque%2Bcursor"}}`
 }
 
 var (
-	releaseCreatedAt          = NewTimestamp(time.Date(2026, 9, 20, 1, 2, 3, 0, time.UTC))
-	releaseLaterAt            = NewTimestamp(time.Date(2026, 9, 21, 1, 2, 3, 0, time.UTC))
-	releaseRecordedAt         = NewTimestamp(time.Date(2026, 9, 20, 1, 3, 4, 0, time.UTC))
-	releaseTag                = releaseTestTag
-	releaseAbsent             = false
-	releaseSequence     int64 = 9007199254740993
-	releaseAbsentReason       = "instance_absent"
-	releaseTarget             = ReleaseTarget{
-		ID: "target-id", GraphQLID: "opaque-target", Name: "east",
-		Labels: map[string]string{"region": "au", "empty": "", "space": " "},
-		URL:    "https://api.example/target", IDURL: "https://api.example/target-id",
-		CreatedAt: releaseCreatedAt, ArchivedAt: releaseLaterAt,
-	}
-	releaseComponent = ReleaseComponent{
-		ID: "component-id", GraphQLID: "opaque-component", Name: "api",
+	releaseCreatedAt        = NewTimestamp(time.Date(2026, 9, 20, 1, 2, 3, 0, time.UTC))
+	releaseLaterAt          = NewTimestamp(time.Date(2026, 9, 21, 1, 2, 3, 0, time.UTC))
+	releaseRecordedAt       = NewTimestamp(time.Date(2026, 9, 20, 1, 3, 4, 0, time.UTC))
+	releaseTag              = releaseTestTag
+	releaseVersionID        = "version-id"
+	releaseSequence   int64 = 9007199254740993
+	releaseResource         = ReleaseResource{
+		ID: "resource-id", GraphQLID: "opaque-resource", Name: "shard-018-agent-edge",
 		Deployable: ReleaseDeployableSummary{ID: "deployable-id", GraphQLID: "opaque-deployable", Name: "service"},
-		URL:        "https://api.example/component", IDURL: "https://api.example/component-id", CreatedAt: releaseCreatedAt,
-	}
-	releaseInstance = ReleaseComponentInstance{
-		ID: "instance-id", GraphQLID: "opaque-instance", Name: "api-blue",
-		TargetID: "target-id", ComponentID: "component-id",
-		URL: "https://api.example/instance", IDURL: "https://api.example/instance-id", CreatedAt: releaseCreatedAt,
+		Labels:     map[string]string{"region": "au", "empty": "", "space": " "},
+		URL:        "https://api.example/resource", IDURL: "https://api.example/resource-id",
+		CreatedAt: releaseCreatedAt, ArchivedAt: releaseLaterAt,
 	}
 	releaseDeployable = ReleaseDeployable{
 		ID: "deployable-id", GraphQLID: "opaque-deployable", Name: "service",
@@ -66,16 +54,14 @@ var (
 		},
 		URL: "https://api.example/version", IDURL: "https://api.example/version-id", CreatedAt: releaseCreatedAt,
 	}
-	releaseStatus = ReleaseComponentInstanceStatus{
-		TargetID: "target-id", Instance: "api-blue", InstanceID: "instance-id", Present: &releaseAbsent,
-		LastActiveTag: &releaseTag, FirstSeenAt: releaseCreatedAt, LastSeenAt: releaseLaterAt, Sequence: &releaseSequence,
-		CatalogResolution: ReleaseCatalogResolution{Status: "unknown", Reason: &releaseAbsentReason},
+	releaseStatus = ReleaseResourceStatus{
+		Resource: "shard-018-agent-edge", ResourceID: "resource-id", ActiveVersionID: &releaseVersionID,
+		FirstSeenAt: releaseCreatedAt, LastSeenAt: releaseLaterAt, Sequence: &releaseSequence,
 	}
-	releaseObservation = ReleaseObservation{
-		ID: "observation-id", GraphQLID: "opaque-observation", TargetID: "target-id", Sequence: 9007199254740993,
-		EventID: releaseTestID, Type: "ComponentInstanceVersionObserved", Instance: "api-blue", Tag: &releaseTag,
+	releaseObservation = ReleaseResourceObservation{
+		ID: "observation-id", GraphQLID: "opaque-observation", Resource: "shard-018-agent-edge", ResourceID: "resource-id",
+		Sequence: 9007199254740993, EventID: releaseTestID, Type: ReleaseResourceVersionObserved, VersionID: "version-id",
 		OccurredAt: releaseCreatedAt, RecordedAt: releaseRecordedAt,
-		CatalogResolution: &ReleaseCatalogResolution{Status: "resolved"},
 	}
 	releaseLinks = ReleasePageLinks{
 		Self: "https://api.example/self", First: "https://api.example/first",
@@ -91,64 +77,35 @@ func assertReleaseResponse(t *testing.T, got, want any, fixture string) {
 	assertJSONEqual(t, string(must(json.Marshal(got))), fixture)
 }
 
-func TestReleasesService_ListTargets(t *testing.T) {
+func TestReleasesService_ListResources(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/acme/releases/resources", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodGet)
-		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25"})
-		_, _ = fmt.Fprint(w, releaseTestPage(releaseTargetJSON))
+		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25", "label[region]": "au +", "label[empty]": ""})
+		_, _ = fmt.Fprint(w, releaseTestPage(releaseResourceJSON))
 	})
-	got, _, err := client.Releases.ListTargets(context.Background(), "acme", &ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25})
+	got, _, err := client.Releases.ListResources(context.Background(), "acme", &ReleasesResourceListOptions{
+		ReleasesListOptions: ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25},
+		Label:               ReleaseLabelFilters{"region": "au +", "empty": ""},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReleasesPage[ReleaseTarget]{Items: []ReleaseTarget{releaseTarget}, Links: releaseLinks}
-	assertReleaseResponse(t, got, want, releaseTestPage(releaseTargetJSON))
+	want := ReleasesPage[ReleaseResource]{Items: []ReleaseResource{releaseResource}, Links: releaseLinks}
+	assertReleaseResponse(t, got, want, releaseTestPage(releaseResourceJSON))
 }
 
-func TestReleasesService_GetTarget(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/"+releaseTestID, func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodGet)
-		_, _ = fmt.Fprint(w, releaseTargetJSON)
-	})
-	got, _, err := client.Releases.GetTarget(context.Background(), "acme", ReleaseTargetRef{Name: releaseTestID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseTarget, releaseTargetJSON)
-}
-
-func TestReleasesService_ListComponents(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/components", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodGet)
-		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25"})
-		_, _ = fmt.Fprint(w, releaseTestPage(releaseComponentJSON))
-	})
-	got, _, err := client.Releases.ListComponents(context.Background(), "acme", &ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := ReleasesPage[ReleaseComponent]{Items: []ReleaseComponent{releaseComponent}, Links: releaseLinks}
-	assertReleaseResponse(t, got, want, releaseTestPage(releaseComponentJSON))
-}
-
-func TestReleasesService_GetComponent(t *testing.T) {
+func TestReleasesService_GetResource(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name string
-		ref  ReleaseComponentRef
+		ref  ReleaseResourceRef
 		path string
 	}{
-		{name: "name", ref: ReleaseComponentRef{Name: "api"}, path: "components/api"},
-		{name: "ID", ref: ReleaseComponentRef{ID: releaseTestID}, path: "components/by-id/" + releaseTestID},
+		{name: "UUID-shaped name", ref: ReleaseResourceRef{Name: releaseTestID}, path: "releases/resources/" + releaseTestID},
+		{name: "ID", ref: ReleaseResourceRef{ID: releaseTestID}, path: "releases/resources/by-id/" + releaseTestID},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -156,67 +113,32 @@ func TestReleasesService_GetComponent(t *testing.T) {
 			t.Cleanup(teardown)
 			server.HandleFunc("/v2/organizations/acme/"+tt.path, func(w http.ResponseWriter, r *http.Request) {
 				testMethod(t, r, http.MethodGet)
-				_, _ = fmt.Fprint(w, releaseComponentJSON)
+				_, _ = fmt.Fprint(w, releaseResourceJSON)
 			})
-			got, _, err := client.Releases.GetComponent(context.Background(), "acme", tt.ref)
+			got, _, err := client.Releases.GetResource(context.Background(), "acme", tt.ref)
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertReleaseResponse(t, got, releaseComponent, releaseComponentJSON)
+			assertReleaseResponse(t, got, releaseResource, releaseResourceJSON)
 		})
 	}
 }
 
-func TestReleasesService_ListComponentInstances(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/instances", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodGet)
-		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25", "label[region]": "au +", "label[empty]": ""})
-		_, _ = fmt.Fprint(w, releaseTestPage(releaseInstanceJSON))
-	})
-	got, _, err := client.Releases.ListComponentInstances(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID}, &ReleasesComponentInstanceListOptions{
-		ReleasesListOptions: ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25},
-		Label:               ReleaseTargetLabelFilters{"region": "au +", "empty": ""},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := ReleasesPage[ReleaseComponentInstance]{Items: []ReleaseComponentInstance{releaseInstance}, Links: releaseLinks}
-	assertReleaseResponse(t, got, want, releaseTestPage(releaseInstanceJSON))
-}
-
-func TestReleasesService_ListOrganizationComponentInstances(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/component-instances", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodGet)
-		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25", "label[region]": "au +", "label[empty]": ""})
-		_, _ = fmt.Fprint(w, releaseTestPage(releaseInstanceJSON))
-	})
-	got, _, err := client.Releases.ListOrganizationComponentInstances(context.Background(), "acme", &ReleasesComponentInstanceListOptions{
-		ReleasesListOptions: ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25},
-		Label:               ReleaseTargetLabelFilters{"region": "au +", "empty": ""},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := ReleasesPage[ReleaseComponentInstance]{Items: []ReleaseComponentInstance{releaseInstance}, Links: releaseLinks}
-	assertReleaseResponse(t, got, want, releaseTestPage(releaseInstanceJSON))
-}
-
-func TestReleasesService_GetComponentInstance(t *testing.T) {
+func TestReleasesService_GetResourceStatus(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name string
-		ref  ReleaseComponentInstanceRef
+		ref  ReleaseResourceRef
 		path string
+		body string
+		want ReleaseResourceStatus
 	}{
-		{name: "Target ID", ref: ReleaseComponentInstanceRef{Target: ReleaseTargetRef{ID: releaseTestID}, Name: "api-blue"}, path: "targets/by-id/" + releaseTestID + "/instances/api-blue"},
-		{name: "Instance ID", ref: ReleaseComponentInstanceRef{ID: releaseTestID}, path: "component-instances/by-id/" + releaseTestID},
-		{name: "Target name", ref: ReleaseComponentInstanceRef{Target: ReleaseTargetRef{Name: "east"}, Name: "by-label"}, path: "targets/east/instances/by-label"},
+		{name: "observed", ref: ReleaseResourceRef{Name: "shard-018-agent-edge"}, path: "releases/resources/shard-018-agent-edge/status", body: releaseStatusJSON, want: releaseStatus},
+		{
+			name: "never observed", ref: ReleaseResourceRef{ID: releaseTestID}, path: "releases/resources/by-id/" + releaseTestID + "/status",
+			body: `{"resource":"shard-018-agent-edge","resource_id":"resource-id","active_version_id":null,"first_seen_at":null,"last_seen_at":null,"sequence":null}`,
+			want: ReleaseResourceStatus{Resource: "shard-018-agent-edge", ResourceID: "resource-id"},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -224,51 +146,177 @@ func TestReleasesService_GetComponentInstance(t *testing.T) {
 			t.Cleanup(teardown)
 			server.HandleFunc("/v2/organizations/acme/"+tt.path, func(w http.ResponseWriter, r *http.Request) {
 				testMethod(t, r, http.MethodGet)
-				_, _ = fmt.Fprint(w, releaseInstanceJSON)
+				_, _ = fmt.Fprint(w, tt.body)
 			})
-			got, _, err := client.Releases.GetComponentInstance(context.Background(), "acme", tt.ref)
+			got, _, err := client.Releases.GetResourceStatus(context.Background(), "acme", tt.ref)
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertReleaseResponse(t, got, releaseInstance, releaseInstanceJSON)
+			assertReleaseResponse(t, got, tt.want, tt.body)
 		})
 	}
 }
 
-func TestReleasesService_ListComponentInstanceStatuses(t *testing.T) {
+func TestReleasesService_ListResourceObservations(t *testing.T) {
 	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/instance-statuses", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodGet)
-		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25"})
-		_, _ = fmt.Fprint(w, releaseTestPage(releaseStatusJSON))
-	})
-	got, _, err := client.Releases.ListComponentInstanceStatuses(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID}, &ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25})
-	if err != nil {
-		t.Fatal(err)
+	for _, tt := range []struct {
+		name  string
+		opt   *ReleasesResourceObservationListOptions
+		query values
+	}{
+		{
+			name:  "one Resource",
+			opt:   &ReleasesResourceObservationListOptions{ReleasesListOptions: ReleasesListOptions{Before: "prior"}, Resource: "shard-018-agent-edge", Type: ReleaseResourceVersionObserved},
+			query: values{"before": "prior", "resource": "shard-018-agent-edge", "type": "ResourceVersionObserved"},
+		},
+		{name: "Resource ID", opt: &ReleasesResourceObservationListOptions{ResourceID: releaseTestID}, query: values{"resource_id": releaseTestID}},
+		{name: "every Resource", query: values{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			server.HandleFunc("/v2/organizations/acme/releases/observations", func(w http.ResponseWriter, r *http.Request) {
+				testMethod(t, r, http.MethodGet)
+				testFormValues(t, r, tt.query)
+				_, _ = fmt.Fprint(w, releaseTestPage(releaseObservationJSON))
+			})
+			got, _, err := client.Releases.ListResourceObservations(context.Background(), "acme", tt.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := ReleasesPage[ReleaseResourceObservation]{Items: []ReleaseResourceObservation{releaseObservation}, Links: releaseLinks}
+			assertReleaseResponse(t, got, want, releaseTestPage(releaseObservationJSON))
+		})
 	}
-	want := ReleasesPage[ReleaseComponentInstanceStatus]{Items: []ReleaseComponentInstanceStatus{releaseStatus}, Links: releaseLinks}
-	assertReleaseResponse(t, got, want, releaseTestPage(releaseStatusJSON))
 }
 
-func TestReleasesService_ListObservations(t *testing.T) {
+func TestReleasesService_CreateResource(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/observations", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodGet)
-		testFormValues(t, r, values{"before": "prior", "instance": "api-blue", "type": "ComponentInstanceVersionObserved"})
-		_, _ = fmt.Fprint(w, releaseTestPage(releaseObservationJSON))
+	server.HandleFunc("/v2/organizations/acme/releases/resources", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, http.MethodPost)
+		assertRequestJSON(t, r, `{"name":"shard-018-agent-edge","deployable":{"id":"deployable-id"},"labels":{"region":"au"}}`)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = fmt.Fprint(w, releaseResourceJSON)
 	})
-	got, _, err := client.Releases.ListObservations(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID}, &ReleasesObservationListOptions{
-		ReleasesListOptions: ReleasesListOptions{Before: "prior"}, Instance: "api-blue", Type: "ComponentInstanceVersionObserved",
+	got, resp, err := client.Releases.CreateResource(context.Background(), "acme", ReleaseResourceCreate{
+		Name: "shard-018-agent-edge", Deployable: ReleaseDeployableRef{ID: "deployable-id"}, Labels: map[string]string{"region": "au"},
 	})
+	if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("response=%#v, error=%v", resp, err)
+	}
+	assertReleaseResponse(t, got, releaseResource, releaseResourceJSON)
+}
+
+func TestReleasesService_UpdateResource(t *testing.T) {
+	t.Parallel()
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+	server.HandleFunc("/v2/organizations/acme/releases/resources/by-id/"+releaseTestID, func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, http.MethodPatch)
+		assertRequestJSON(t, r, `{"labels":{}}`)
+		_, _ = fmt.Fprint(w, releaseResourceJSON)
+	})
+	got, _, err := client.Releases.UpdateResource(context.Background(), "acme", ReleaseResourceRef{ID: releaseTestID}, ReleaseResourceUpdate{Labels: Some(map[string]string{})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ReleasesPage[ReleaseObservation]{Items: []ReleaseObservation{releaseObservation}, Links: releaseLinks}
-	assertReleaseResponse(t, got, want, releaseTestPage(releaseObservationJSON))
+	assertReleaseResponse(t, got, releaseResource, releaseResourceJSON)
+}
+
+func TestReleasesService_RenameRegistrations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name, path, body, response string
+		want                       any
+		call                       func(*ReleasesService, bool) (any, *Response, error)
+	}{
+		{
+			name: "resource", path: "releases/resources", body: `{"name":"east"}`, response: releaseResourceJSON, want: releaseResource,
+			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
+				ref := ReleaseResourceRef{Name: "old"}
+				if byID {
+					ref = ReleaseResourceRef{ID: releaseTestID}
+				}
+				return s.UpdateResource(ctx, "acme", ref, ReleaseResourceUpdate{Name: Some("east")})
+			},
+		},
+		{
+			name: "resource with labels", path: "releases/resources", body: `{"name":"east","labels":{}}`, response: releaseResourceJSON, want: releaseResource,
+			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
+				ref := ReleaseResourceRef{Name: "old"}
+				if byID {
+					ref = ReleaseResourceRef{ID: releaseTestID}
+				}
+				return s.UpdateResource(ctx, "acme", ref, ReleaseResourceUpdate{Name: Some("east"), Labels: Some(map[string]string{})})
+			},
+		},
+		{
+			name: "deployable", path: "deployables", body: `{"name":"service"}`, response: releaseDeployableJSON, want: releaseDeployable,
+			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
+				ref := ReleaseDeployableRef{Name: "old"}
+				if byID {
+					ref = ReleaseDeployableRef{ID: releaseTestID}
+				}
+				return s.UpdateDeployable(ctx, "acme", ref, ReleaseDeployableUpdate{Name: "service"})
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			for _, path := range []string{tt.path + "/old", tt.path + "/by-id/" + releaseTestID} {
+				server.HandleFunc("/v2/organizations/acme/"+path, func(w http.ResponseWriter, r *http.Request) {
+					testMethod(t, r, http.MethodPatch)
+					assertRequestJSON(t, r, tt.body)
+					_, _ = fmt.Fprint(w, tt.response)
+				})
+			}
+			for _, byID := range []bool{false, true} {
+				got, resp, err := tt.call(client.Releases, byID)
+				if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
+					t.Fatalf("byID=%t response=%v error=%v", byID, resp, err)
+				}
+				assertReleaseResponse(t, got, tt.want, tt.response)
+			}
+		})
+	}
+}
+
+func TestReleasesService_ArchiveResource(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		path string
+		call func(*ReleasesService) (ReleaseResource, *Response, error)
+	}{
+		{name: "archive by ID", path: "releases/resources/by-id/" + releaseTestID + "/archive", call: func(s *ReleasesService) (ReleaseResource, *Response, error) {
+			return s.ArchiveResource(context.Background(), "acme", ReleaseResourceRef{ID: releaseTestID})
+		}},
+		{name: "unarchive by name", path: "releases/resources/shard-018-agent-edge/unarchive", call: func(s *ReleasesService) (ReleaseResource, *Response, error) {
+			return s.UnarchiveResource(context.Background(), "acme", ReleaseResourceRef{Name: "shard-018-agent-edge"})
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			server.HandleFunc("/v2/organizations/acme/"+tt.path, func(w http.ResponseWriter, r *http.Request) {
+				testMethod(t, r, http.MethodPost)
+				assertRequestJSON(t, r, `{}`)
+				_, _ = fmt.Fprint(w, releaseResourceJSON)
+			})
+			got, _, err := tt.call(client.Releases)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertReleaseResponse(t, got, releaseResource, releaseResourceJSON)
+		})
+	}
 }
 
 func TestReleasesService_ListDeployables(t *testing.T) {
@@ -318,185 +366,6 @@ func TestReleasesService_ListVersions(t *testing.T) {
 	}
 	want := ReleasesPage[ReleaseDeployableVersion]{Items: []ReleaseDeployableVersion{releaseVersion}, Links: releaseLinks}
 	assertReleaseResponse(t, got, want, releaseTestPage(releaseVersionJSON))
-}
-
-func TestReleasesService_CreateTarget(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{"name":"east","labels":{"region":"au"}}`)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = fmt.Fprint(w, releaseTargetJSON)
-	})
-	got, resp, err := client.Releases.CreateTarget(context.Background(), "acme", ReleaseTargetCreate{Name: "east", Labels: map[string]string{"region": "au"}})
-	if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
-		t.Fatalf("response=%#v, error=%v", resp, err)
-	}
-	assertReleaseResponse(t, got, releaseTarget, releaseTargetJSON)
-}
-
-func TestReleasesService_UpdateTarget(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID, func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPatch)
-		assertRequestJSON(t, r, `{"labels":{}}`)
-		_, _ = fmt.Fprint(w, releaseTargetJSON)
-	})
-	got, _, err := client.Releases.UpdateTarget(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID}, ReleaseTargetUpdate{Labels: Some(map[string]string{})})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseTarget, releaseTargetJSON)
-}
-
-func TestReleasesService_RenameRegistrations(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	for _, tt := range []struct {
-		name, path, namedPath, body, response string
-		want                                  any
-		call                                  func(*ReleasesService, bool) (any, *Response, error)
-	}{
-		{
-			name: "target", path: "targets", body: `{"name":"east"}`, response: releaseTargetJSON, want: releaseTarget,
-			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
-				ref := ReleaseTargetRef{Name: "old"}
-				if byID {
-					ref = ReleaseTargetRef{ID: releaseTestID}
-				}
-				return s.UpdateTarget(ctx, "acme", ref, ReleaseTargetUpdate{Name: Some("east")})
-			},
-		},
-		{
-			name: "target with labels", path: "targets", body: `{"name":"east","labels":{}}`, response: releaseTargetJSON, want: releaseTarget,
-			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
-				ref := ReleaseTargetRef{Name: "old"}
-				if byID {
-					ref = ReleaseTargetRef{ID: releaseTestID}
-				}
-				return s.UpdateTarget(ctx, "acme", ref, ReleaseTargetUpdate{Name: Some("east"), Labels: Some(map[string]string{})})
-			},
-		},
-		{
-			name: "component", path: "components", body: `{"name":"api"}`, response: releaseComponentJSON, want: releaseComponent,
-			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
-				ref := ReleaseComponentRef{Name: "old"}
-				if byID {
-					ref = ReleaseComponentRef{ID: releaseTestID}
-				}
-				return s.UpdateComponent(ctx, "acme", ref, ReleaseComponentUpdate{Name: "api"})
-			},
-		},
-		{
-			name: "instance", path: "component-instances", namedPath: "targets/east/instances/old", body: `{"name":"api-blue"}`, response: releaseInstanceJSON, want: releaseInstance,
-			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
-				ref := ReleaseComponentInstanceRef{Target: ReleaseTargetRef{Name: "east"}, Name: "old"}
-				if byID {
-					ref = ReleaseComponentInstanceRef{ID: releaseTestID}
-				}
-				return s.UpdateComponentInstance(ctx, "acme", ref, ReleaseComponentInstanceUpdate{Name: "api-blue"})
-			},
-		},
-		{
-			name: "instance under target ID", path: "component-instances", namedPath: "targets/by-id/" + releaseTestID + "/instances/old", body: `{"name":"api-blue"}`, response: releaseInstanceJSON, want: releaseInstance,
-			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
-				ref := ReleaseComponentInstanceRef{Target: ReleaseTargetRef{ID: releaseTestID}, Name: "old"}
-				if byID {
-					ref = ReleaseComponentInstanceRef{ID: releaseTestID}
-				}
-				return s.UpdateComponentInstance(ctx, "acme", ref, ReleaseComponentInstanceUpdate{Name: "api-blue"})
-			},
-		},
-		{
-			name: "deployable", path: "deployables", body: `{"name":"service"}`, response: releaseDeployableJSON, want: releaseDeployable,
-			call: func(s *ReleasesService, byID bool) (any, *Response, error) {
-				ref := ReleaseDeployableRef{Name: "old"}
-				if byID {
-					ref = ReleaseDeployableRef{ID: releaseTestID}
-				}
-				return s.UpdateDeployable(ctx, "acme", ref, ReleaseDeployableUpdate{Name: "service"})
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			server, client, teardown := newMockServerAndClient(t)
-			t.Cleanup(teardown)
-			namedPath := tt.namedPath
-			if namedPath == "" {
-				namedPath = tt.path + "/old"
-			}
-			for _, path := range []string{namedPath, tt.path + "/by-id/" + releaseTestID} {
-				server.HandleFunc("/v2/organizations/acme/"+path, func(w http.ResponseWriter, r *http.Request) {
-					testMethod(t, r, http.MethodPatch)
-					assertRequestJSON(t, r, tt.body)
-					_, _ = fmt.Fprint(w, tt.response)
-				})
-			}
-			for _, byID := range []bool{false, true} {
-				got, resp, err := tt.call(client.Releases, byID)
-				if err != nil || resp == nil || resp.StatusCode != http.StatusOK {
-					t.Fatalf("byID=%t response=%v error=%v", byID, resp, err)
-				}
-				assertReleaseResponse(t, got, tt.want, tt.response)
-			}
-		})
-	}
-}
-
-func TestReleasesService_CreateComponent(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/components", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{"name":"api","deployable":{"id":"deployable-id"}}`)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = fmt.Fprint(w, releaseComponentJSON)
-	})
-	got, resp, err := client.Releases.CreateComponent(context.Background(), "acme", ReleaseComponentCreate{Name: "api", Deployable: ReleaseDeployableRef{ID: "deployable-id"}})
-	if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
-		t.Fatalf("response=%#v, error=%v", resp, err)
-	}
-	assertReleaseResponse(t, got, releaseComponent, releaseComponentJSON)
-}
-
-func TestReleasesService_CreateComponentInstance(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/instances", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{"component_name":"api","name":"api-blue"}`)
-		_, _ = fmt.Fprint(w, releaseInstanceJSON)
-	})
-	got, _, err := client.Releases.CreateComponentInstance(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID}, ReleaseComponentInstanceCreate{ComponentName: "api", Name: "api-blue"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseInstance, releaseInstanceJSON)
-}
-
-func TestReleasesService_RegisterComponentInstance(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/component-instances", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{"component_name":"api","target_id":"`+releaseTestID+`"}`)
-		_, _ = fmt.Fprint(w, releaseInstanceJSON)
-	})
-	got, _, err := client.Releases.RegisterComponentInstance(context.Background(), "acme", ReleaseComponentInstanceRegister{
-		ReleaseComponentInstanceCreate: ReleaseComponentInstanceCreate{ComponentName: "api"}, TargetID: releaseTestID,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseInstance, releaseInstanceJSON)
 }
 
 func TestReleasesService_CreateDeployable(t *testing.T) {
@@ -573,102 +442,6 @@ func TestReleasesService_YankVersion(t *testing.T) {
 	assertReleaseResponse(t, got, releaseVersion, releaseVersionJSON)
 }
 
-func TestReleasesService_ArchiveTarget(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/archive", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseTargetJSON)
-	})
-	got, _, err := client.Releases.ArchiveTarget(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseTarget, releaseTargetJSON)
-}
-
-func TestReleasesService_UnarchiveTarget(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/unarchive", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseTargetJSON)
-	})
-	got, _, err := client.Releases.UnarchiveTarget(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseTarget, releaseTargetJSON)
-}
-
-func TestReleasesService_ArchiveComponent(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/components/api/archive", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseComponentJSON)
-	})
-	got, _, err := client.Releases.ArchiveComponent(context.Background(), "acme", ReleaseComponentRef{Name: "api"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseComponent, releaseComponentJSON)
-}
-
-func TestReleasesService_UnarchiveComponent(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/components/api/unarchive", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseComponentJSON)
-	})
-	got, _, err := client.Releases.UnarchiveComponent(context.Background(), "acme", ReleaseComponentRef{Name: "api"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseComponent, releaseComponentJSON)
-}
-
-func TestReleasesService_ArchiveComponentInstance(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/component-instances/by-id/"+releaseTestID+"/archive", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseInstanceJSON)
-	})
-	got, _, err := client.Releases.ArchiveComponentInstance(context.Background(), "acme", ReleaseComponentInstanceRef{ID: releaseTestID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseInstance, releaseInstanceJSON)
-}
-
-func TestReleasesService_UnarchiveComponentInstance(t *testing.T) {
-	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/instances/api-blue/unarchive", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{}`)
-		_, _ = fmt.Fprint(w, releaseInstanceJSON)
-	})
-	got, _, err := client.Releases.UnarchiveComponentInstance(context.Background(), "acme", ReleaseComponentInstanceRef{Target: ReleaseTargetRef{ID: releaseTestID}, Name: "api-blue"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReleaseResponse(t, got, releaseInstance, releaseInstanceJSON)
-}
-
 func TestReleasesService_ArchiveDeployable(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)
@@ -726,243 +499,6 @@ func TestReleasesService_PublicationFailureIsNotRetried(t *testing.T) {
 	}
 }
 
-func TestReleasesService_OptionalFields(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	tests := []struct {
-		name, path, request string
-		call                func(*ReleasesService) (any, *Response, error)
-	}{
-		{
-			name: "omitted labels", path: "targets", request: `{"name":"east"}`,
-			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.CreateTarget(ctx, "acme", ReleaseTargetCreate{Name: "east"})
-			},
-		},
-		{
-			name: "unchanged labels", path: "targets/east", request: `{}`,
-			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.UpdateTarget(ctx, "acme", ReleaseTargetRef{Name: "east"}, ReleaseTargetUpdate{})
-			},
-		},
-		{
-			name: "default Instance name", path: "targets/east/instances", request: `{"component_name":"api"}`,
-			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.CreateComponentInstance(ctx, "acme", ReleaseTargetRef{Name: "east"}, ReleaseComponentInstanceCreate{ComponentName: "api"})
-			},
-		},
-		{
-			name: "explicit null provenance", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_build":null,"source_url":null}`,
-			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceURL: Null[string]()})
-			},
-		},
-		{
-			name: "empty source", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_url":""}`,
-			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceURL: Some("")})
-			},
-		},
-		{
-			name: "omitted yank reason", path: "deployable-versions/by-id/" + releaseTestID + "/yank", request: `{}`,
-			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.YankVersion(ctx, "acme", ReleaseVersionRef{ID: releaseTestID}, ReleaseVersionYank{})
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			server, client, teardown := newMockServerAndClient(t)
-			t.Cleanup(teardown)
-			server.HandleFunc("/v2/organizations/acme/"+tt.path, func(w http.ResponseWriter, r *http.Request) {
-				assertRequestJSON(t, r, tt.request)
-				_, _ = fmt.Fprint(w, `{}`)
-			})
-			_, _, err := tt.call(client.Releases)
-			if err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
-func TestReleasesService_ObservationBatch(t *testing.T) {
-	t.Parallel()
-	for _, status := range []int{201, 200, 409, 422, 500} {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			calls := 0
-			response := `[{"created":false,` + releaseObservationJSON[1:] + `,{"id":"second","target_id":"target-id","sequence":9007199254740994,"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ComponentInstanceDisappeared","instance":"api-blue","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z","created":true}]`
-			server, client, teardown := newMockServerAndClient(t)
-			t.Cleanup(teardown)
-			server.HandleFunc("/v2/organizations/acme/targets/east/observations", func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				testMethod(t, r, http.MethodPost)
-				assertRequestJSON(t, r, `{"events":[{"event_id":"`+releaseTestID+`","type":"ComponentInstanceVersionObserved","instance":"api-blue","tag":"`+releaseTestTag+`"},{"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ComponentInstanceDisappeared","instance":"api-blue"}]}`)
-				w.WriteHeader(status)
-				if status < 300 {
-					_, _ = fmt.Fprint(w, response)
-				} else {
-					_, _ = fmt.Fprint(w, `{"message":"observation rejected","errors":[{"field":"/events/0/event_id","code":"conflict"}]}`)
-				}
-			})
-			got, resp, err := client.Releases.AppendObservations(context.Background(), "acme", ReleaseTargetRef{Name: "east"}, []ReleaseObservationCreate{{EventID: releaseTestID, Type: "ComponentInstanceVersionObserved", Instance: "api-blue", Tag: releaseTestTag}, {EventID: "019a1dd8-a49b-70c5-99b8-b8f9f0ed6825", Type: "ComponentInstanceDisappeared", Instance: "api-blue"}})
-			if resp == nil || resp.StatusCode != status || calls != 1 {
-				t.Fatalf("response=%#v, calls=%d, error=%v", resp, calls, err)
-			}
-			if status < 300 {
-				if err != nil {
-					t.Fatal(err)
-				}
-				want := []ReleaseObservationWriteResult{
-					{ReleaseObservation: releaseObservation, Created: false},
-					{
-						ReleaseObservation: ReleaseObservation{
-							ID: "second", TargetID: "target-id", Sequence: 9007199254740994,
-							EventID: "019a1dd8-a49b-70c5-99b8-b8f9f0ed6825", Type: "ComponentInstanceDisappeared", Instance: "api-blue",
-							OccurredAt: releaseCreatedAt, RecordedAt: releaseRecordedAt,
-						},
-						Created: true,
-					},
-				}
-				assertReleaseResponse(t, got, want, response)
-			} else {
-				var apiErr *ErrorResponse
-				if !errors.As(err, &apiErr) || apiErr.Message != "observation rejected" || !strings.Contains(string(apiErr.RawBody), "/events/0/event_id") {
-					t.Fatalf("structured API error lost: %v", err)
-				}
-			}
-		})
-	}
-}
-
-func TestReleasesService_InvalidSelectors(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	for _, tt := range []struct {
-		name string
-		call func(*ReleasesService) (any, *Response, error)
-	}{
-		{name: "target missing selector", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetTarget(ctx, "acme", ReleaseTargetRef{})
-		}},
-		{name: "target conflicting selectors", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetTarget(ctx, "acme", ReleaseTargetRef{ID: releaseTestID, Name: "east"})
-		}},
-		{name: "component missing selector", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetComponent(ctx, "acme", ReleaseComponentRef{})
-		}},
-		{name: "component conflicting selectors", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetComponent(ctx, "acme", ReleaseComponentRef{ID: releaseTestID, Name: "api"})
-		}},
-		{name: "component instance missing target", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetComponentInstance(ctx, "acme", ReleaseComponentInstanceRef{Name: "api"})
-		}},
-		{name: "component instance ID with target", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetComponentInstance(ctx, "acme", ReleaseComponentInstanceRef{ID: releaseTestID, Target: ReleaseTargetRef{Name: "east"}})
-		}},
-		{name: "versions conflicting deployable selectors", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.ListVersions(ctx, "acme", ReleaseDeployableRef{ID: releaseTestID, Name: "api"}, nil)
-		}},
-		{name: "version missing ID", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetVersion(ctx, "acme", ReleaseVersionRef{})
-		}},
-		{name: "create component missing deployable", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.CreateComponent(ctx, "acme", ReleaseComponentCreate{Name: "api"})
-		}},
-		{name: "create component conflicting deployable selectors", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.CreateComponent(ctx, "acme", ReleaseComponentCreate{Name: "api", Deployable: ReleaseDeployableRef{ID: releaseTestID, Name: "api"}})
-		}},
-		{name: "create component instance missing target", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.CreateComponentInstance(ctx, "acme", ReleaseTargetRef{}, ReleaseComponentInstanceCreate{})
-		}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			server, client, teardown := newMockServerAndClient(t)
-			t.Cleanup(teardown)
-			_, resp, err := tt.call(client.Releases)
-			if err == nil || resp != nil || len(server.calls) != 0 {
-				t.Fatalf("response=%#v, error=%v, HTTP calls=%v", resp, err, server.calls)
-			}
-		})
-	}
-}
-
-func TestReleasesService_ComponentInstanceErrors(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	for _, tt := range []struct {
-		name string
-		call func(*ReleasesService) (any, *Response, error)
-	}{
-		{name: "missing selector", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetComponentInstance(ctx, "acme", ReleaseComponentInstanceRef{})
-		}},
-		{name: "conflicting selectors", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetComponentInstance(ctx, "acme", ReleaseComponentInstanceRef{ID: releaseTestID, Name: "api"})
-		}},
-		{name: "missing status name", call: func(s *ReleasesService) (any, *Response, error) {
-			return s.GetComponentInstanceStatus(ctx, "acme", ReleaseTargetRef{Name: "east"}, "")
-		}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			server, client, teardown := newMockServerAndClient(t)
-			t.Cleanup(teardown)
-			_, resp, err := tt.call(client.Releases)
-			if err == nil || !strings.Contains(err.Error(), "component instance") {
-				t.Fatalf("error = %v, want component instance context", err)
-			}
-			if resp != nil || len(server.calls) != 0 {
-				t.Fatalf("response=%#v, HTTP calls=%v; invalid selectors must not send a request", resp, server.calls)
-			}
-		})
-	}
-}
-
-func TestReleasesService_GetComponentInstanceStatus(t *testing.T) {
-	t.Parallel()
-	present, sequence, reason := true, int64(1), "no_active_version"
-	for _, tt := range []struct {
-		name string
-		body string
-		want ReleaseComponentInstanceStatus
-	}{
-		{name: "absent", body: releaseStatusJSON, want: releaseStatus},
-		{
-			name: "never observed",
-			body: `{"target_id":"target-id","instance":"api-blue","instance_id":"instance-id","present":null,"active_tag":null,"last_active_tag":null,"first_seen_at":null,"last_seen_at":null,"sequence":null,"catalog_resolution":{"status":"unknown","reason":"no_active_version"}}`,
-			want: ReleaseComponentInstanceStatus{
-				TargetID: "target-id", Instance: "api-blue", InstanceID: "instance-id",
-				CatalogResolution: ReleaseCatalogResolution{Status: "unknown", Reason: &reason},
-			},
-		},
-		{
-			name: "resolved present",
-			body: `{"target_id":"target-id","instance":"api-blue","instance_id":"instance-id","present":true,"active_tag":"` + releaseTestTag + `","last_active_tag":"` + releaseTestTag + `","first_seen_at":null,"last_seen_at":null,"sequence":1,"catalog_resolution":{"status":"resolved","reason":null}}`,
-			want: ReleaseComponentInstanceStatus{
-				TargetID: "target-id", Instance: "api-blue", InstanceID: "instance-id", Present: &present,
-				ActiveTag: &releaseTag, LastActiveTag: &releaseTag, Sequence: &sequence,
-				CatalogResolution: ReleaseCatalogResolution{Status: "resolved"},
-			},
-		},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			server, client, teardown := newMockServerAndClient(t)
-			t.Cleanup(teardown)
-			server.HandleFunc("/v2/organizations/acme/targets/by-id/"+releaseTestID+"/instance-statuses/api-blue", func(w http.ResponseWriter, r *http.Request) {
-				testMethod(t, r, http.MethodGet)
-				_, _ = fmt.Fprint(w, tt.body)
-			})
-			got, _, err := client.Releases.GetComponentInstanceStatus(context.Background(), "acme", ReleaseTargetRef{ID: releaseTestID}, "api-blue")
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertReleaseResponse(t, got, tt.want, tt.body)
-		})
-	}
-}
-
 func TestReleasesService_GetVersion(t *testing.T) {
 	t.Parallel()
 	source, reason, email := "opaque source", "withdrawn", "person@example.com"
@@ -1009,28 +545,160 @@ func TestReleasesService_GetVersion(t *testing.T) {
 	}
 }
 
-func TestReleasesService_ListObservations_PayloadPresence(t *testing.T) {
+func TestReleasesService_OptionalFields(t *testing.T) {
 	t.Parallel()
-	server, client, teardown := newMockServerAndClient(t)
-	t.Cleanup(teardown)
-	body := releaseTestPage(`{"id":"one","target_id":"target-id","sequence":1,"event_id":"` + releaseTestID + `","type":"ComponentInstanceAppeared","instance":"api-blue","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z"},{"id":"two","target_id":"target-id","sequence":2,"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ComponentInstanceVersionObserved","instance":"api-blue","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z","catalog_resolution":{"status":"unknown","reason":"no_active_version"}}`)
-	server.HandleFunc("/v2/organizations/acme/targets/east/observations", func(w http.ResponseWriter, r *http.Request) {
-		testMethod(t, r, http.MethodGet)
-		_, _ = fmt.Fprint(w, body)
-	})
-	got, _, err := client.Releases.ListObservations(context.Background(), "acme", ReleaseTargetRef{Name: "east"}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reason := "no_active_version"
-	want := ReleasesPage[ReleaseObservation]{
-		Items: []ReleaseObservation{
-			{ID: "one", TargetID: "target-id", Sequence: 1, EventID: releaseTestID, Type: "ComponentInstanceAppeared", Instance: "api-blue", OccurredAt: releaseCreatedAt, RecordedAt: releaseRecordedAt},
-			{ID: "two", TargetID: "target-id", Sequence: 2, EventID: "019a1dd8-a49b-70c5-99b8-b8f9f0ed6825", Type: "ComponentInstanceVersionObserved", Instance: "api-blue", OccurredAt: releaseCreatedAt, RecordedAt: releaseRecordedAt, CatalogResolution: &ReleaseCatalogResolution{Status: "unknown", Reason: &reason}},
+	ctx := context.Background()
+	tests := []struct {
+		name, path, request string
+		call                func(*ReleasesService) (any, *Response, error)
+	}{
+		{
+			name: "omitted labels", path: "releases/resources", request: `{"name":"east","deployable":{"name":"service"}}`,
+			call: func(s *ReleasesService) (any, *Response, error) {
+				return s.CreateResource(ctx, "acme", ReleaseResourceCreate{Name: "east", Deployable: ReleaseDeployableRef{Name: "service"}})
+			},
 		},
-		Links: releaseLinks,
+		{
+			name: "unchanged labels", path: "releases/resources/east", request: `{}`,
+			call: func(s *ReleasesService) (any, *Response, error) {
+				return s.UpdateResource(ctx, "acme", ReleaseResourceRef{Name: "east"}, ReleaseResourceUpdate{})
+			},
+		},
+		{
+			name: "explicit null provenance", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_build":null,"source_url":null}`,
+			call: func(s *ReleasesService) (any, *Response, error) {
+				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceURL: Null[string]()})
+			},
+		},
+		{
+			name: "empty source", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_url":""}`,
+			call: func(s *ReleasesService) (any, *Response, error) {
+				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceURL: Some("")})
+			},
+		},
+		{
+			name: "omitted yank reason", path: "deployable-versions/by-id/" + releaseTestID + "/yank", request: `{}`,
+			call: func(s *ReleasesService) (any, *Response, error) {
+				return s.YankVersion(ctx, "acme", ReleaseVersionRef{ID: releaseTestID}, ReleaseVersionYank{})
+			},
+		},
 	}
-	assertReleaseResponse(t, got, want, body)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			server.HandleFunc("/v2/organizations/acme/"+tt.path, func(w http.ResponseWriter, r *http.Request) {
+				assertRequestJSON(t, r, tt.request)
+				_, _ = fmt.Fprint(w, `{}`)
+			})
+			_, _, err := tt.call(client.Releases)
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestReleasesService_ResourceObservationBatch(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{201, 200, 404, 409, 422, 500} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			calls := 0
+			response := `[{"created":false,` + releaseObservationJSON[1:] + `,{"id":"second","resource":"shard-019-agent-edge","resource_id":"` + releaseTestID + `","sequence":1,"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ResourceVersionObserved","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z","created":true}]`
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			server.HandleFunc("/v2/organizations/acme/releases/observations", func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				testMethod(t, r, http.MethodPost)
+				assertRequestJSON(t, r, `{"events":[{"event_id":"`+releaseTestID+`","type":"ResourceVersionObserved","resource":"shard-018-agent-edge","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z"},{"event_id":"019a1dd8-a49b-70c5-99b8-b8f9f0ed6825","type":"ResourceVersionObserved","resource_id":"`+releaseTestID+`","version_id":"version-id"}]}`)
+				w.WriteHeader(status)
+				if status < 300 {
+					_, _ = fmt.Fprint(w, response)
+				} else {
+					_, _ = fmt.Fprint(w, `{"message":"observation rejected","errors":[{"field":"/events/0/event_id","code":"conflict"}]}`)
+				}
+			})
+			got, resp, err := client.Releases.AppendResourceObservations(context.Background(), "acme", []ReleaseResourceObservationCreate{
+				{EventID: releaseTestID, Type: ReleaseResourceVersionObserved, Resource: "shard-018-agent-edge", VersionID: "version-id", OccurredAt: releaseCreatedAt},
+				{EventID: "019a1dd8-a49b-70c5-99b8-b8f9f0ed6825", Type: ReleaseResourceVersionObserved, ResourceID: releaseTestID, VersionID: "version-id"},
+			})
+			if resp == nil || resp.StatusCode != status || calls != 1 {
+				t.Fatalf("response=%#v, calls=%d, error=%v", resp, calls, err)
+			}
+			if status < 300 {
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := []ReleaseResourceObservationWriteResult{
+					{ReleaseResourceObservation: releaseObservation, Created: false},
+					{
+						ReleaseResourceObservation: ReleaseResourceObservation{
+							ID: "second", Resource: "shard-019-agent-edge", ResourceID: releaseTestID, Sequence: 1,
+							EventID: "019a1dd8-a49b-70c5-99b8-b8f9f0ed6825", Type: ReleaseResourceVersionObserved, VersionID: "version-id",
+							OccurredAt: releaseCreatedAt, RecordedAt: releaseRecordedAt,
+						},
+						Created: true,
+					},
+				}
+				assertReleaseResponse(t, got, want, response)
+			} else {
+				var apiErr *ErrorResponse
+				if !errors.As(err, &apiErr) || apiErr.Message != "observation rejected" || !strings.Contains(string(apiErr.RawBody), "/events/0/event_id") {
+					t.Fatalf("structured API error lost: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestReleasesService_InvalidSelectors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name string
+		call func(*ReleasesService) (any, *Response, error)
+	}{
+		{name: "resource missing selector", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.GetResource(ctx, "acme", ReleaseResourceRef{})
+		}},
+		{name: "resource conflicting selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.GetResource(ctx, "acme", ReleaseResourceRef{ID: releaseTestID, Name: "east"})
+		}},
+		{name: "status missing selector", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.GetResourceStatus(ctx, "acme", ReleaseResourceRef{})
+		}},
+		{name: "create resource missing deployable", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.CreateResource(ctx, "acme", ReleaseResourceCreate{Name: "east"})
+		}},
+		{name: "create resource conflicting deployable selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.CreateResource(ctx, "acme", ReleaseResourceCreate{Name: "east", Deployable: ReleaseDeployableRef{ID: releaseTestID, Name: "api"}})
+		}},
+		{name: "observation missing resource", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.AppendResourceObservations(ctx, "acme", []ReleaseResourceObservationCreate{{EventID: releaseTestID, Type: ReleaseResourceVersionObserved, VersionID: releaseTestID}})
+		}},
+		{name: "observation conflicting resource selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.AppendResourceObservations(ctx, "acme", []ReleaseResourceObservationCreate{{EventID: releaseTestID, Type: ReleaseResourceVersionObserved, Resource: "east", ResourceID: releaseTestID, VersionID: releaseTestID}})
+		}},
+		{name: "observation history conflicting resource filters", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.ListResourceObservations(ctx, "acme", &ReleasesResourceObservationListOptions{Resource: "east", ResourceID: releaseTestID})
+		}},
+		{name: "versions conflicting deployable selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.ListVersions(ctx, "acme", ReleaseDeployableRef{ID: releaseTestID, Name: "api"}, nil)
+		}},
+		{name: "version missing ID", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.GetVersion(ctx, "acme", ReleaseVersionRef{})
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			_, resp, err := tt.call(client.Releases)
+			if err == nil || resp != nil || len(server.calls) != 0 {
+				t.Fatalf("response=%#v, error=%v, HTTP calls=%v", resp, err, server.calls)
+			}
+		})
+	}
 }
 
 func TestReleasesService_APIErrorsAndContext(t *testing.T) {
@@ -1039,11 +707,11 @@ func TestReleasesService_APIErrorsAndContext(t *testing.T) {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			server, client, teardown := newMockServerAndClient(t)
 			t.Cleanup(teardown)
-			server.HandleFunc("/v2/organizations/acme/components", func(w http.ResponseWriter, _ *http.Request) {
+			server.HandleFunc("/v2/organizations/acme/releases/resources", func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(status)
 				_, _ = fmt.Fprint(w, `{"message":"not available"}`)
 			})
-			_, resp, err := client.Releases.ListComponents(context.Background(), "acme", nil)
+			_, resp, err := client.Releases.ListResources(context.Background(), "acme", nil)
 			var apiErr *ErrorResponse
 			if !errors.As(err, &apiErr) || apiErr.Message != "not available" || resp == nil || resp.StatusCode != status {
 				t.Fatalf("response=%#v, error=%v", resp, err)
@@ -1054,7 +722,7 @@ func TestReleasesService_APIErrorsAndContext(t *testing.T) {
 	cancel()
 	_, client, teardown := newMockServerAndClient(t)
 	t.Cleanup(teardown)
-	_, _, err := client.Releases.ListTargets(ctx, "acme", nil)
+	_, _, err := client.Releases.ListResources(ctx, "acme", nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("error=%v, want context.Canceled", err)
 	}
@@ -1063,7 +731,7 @@ func TestReleasesService_APIErrorsAndContext(t *testing.T) {
 func TestReleasesService_Escaping(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.EscapedPath() != "/prefix/v2/organizations/acme%2Fspace%2Bname/targets/prod%2Fblue%3F%23%25%20%2B" {
+		if r.URL.EscapedPath() != "/prefix/v2/organizations/acme%2Fspace%2Bname/releases/resources/prod%2Fblue%3F%23%25%20%2B" {
 			t.Error(r.URL.EscapedPath())
 		}
 		if r.Header.Get("Authorization") != "Bearer release-test-token" {
@@ -1072,18 +740,18 @@ func TestReleasesService_Escaping(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{}`)
 	}))
 	t.Cleanup(server.Close)
-	_, _, err := must(NewClient(WithBaseURL(server.URL+"/prefix/"), WithTokenAuth("release-test-token"))).Releases.GetTarget(context.Background(), "acme/space+name", ReleaseTargetRef{Name: "prod/blue?#% +"})
+	_, _, err := must(NewClient(WithBaseURL(server.URL+"/prefix/"), WithTokenAuth("release-test-token"))).Releases.GetResource(context.Background(), "acme/space+name", ReleaseResourceRef{Name: "prod/blue?#% +"})
 	if err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestReleasePageLink_ToOptions(t *testing.T) {
-	got, err := ReleasePageLink("https://api.example/component-instances?before=prior%2Bcursor&per_page=7&label[region]=au").ToOptions()
+	got, err := ReleasePageLink("https://api.example/releases/resources?before=prior%2Bcursor&per_page=7&label[region]=au").ToOptions()
 	if err != nil || *got != (ReleasesListOptions{Before: "prior+cursor", PerPage: 7}) {
 		t.Fatalf("options=%#v, error=%v", got, err)
 	}
-	for _, link := range []ReleasePageLink{"https://api.example/%zz", "https://api.example/targets?per_page=many"} {
+	for _, link := range []ReleasePageLink{"https://api.example/%zz", "https://api.example/releases/resources?per_page=many"} {
 		if _, err := link.ToOptions(); err == nil {
 			t.Fatalf("expected error for %q", link)
 		}
