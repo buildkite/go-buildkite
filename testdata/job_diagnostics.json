@@ -5,7 +5,7 @@
     "name": null, "type":"manual", "hosted":false, "priority":0,
     "lifecycle": {"state":"blocked","created_at":"2026-11-19T02:00:00Z","scheduled_at":null,"runnable_at":null,"started_at":null,"ended_at":null},
     "timings": {"runnable_to_start_seconds":1.25,"execution_seconds":null},
-    "instance_shape": {"name":"LINUX_AMD64_2X4","machine_type":"linux","architecture":"amd64","cpu":2,"memory":4},
+    "instance_shape": {"name":"LINUX_AMD64_4X16","machine_type":"linux","architecture":"amd64","cpu":4,"memory":16,"available_on_plan":false,"smaller_shape_on_plan":"LINUX_AMD64_2X4"},
     "agent":null,"step":{"type":"step","uuid":"step-id"},"queue":{"type":"queue","uuid":"queue-id"},
     "routing":{"type":"clustered"},"exit_status":null,"soft_failed":false,
     "broken_reason":null,"signal":null,"signal_reason":null,"retries_count":0,
