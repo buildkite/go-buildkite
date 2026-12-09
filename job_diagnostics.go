@@ -113,6 +113,9 @@ type JobDiagnosticsDetails struct {
 		Architecture string  `json:"architecture"`
 		CPU          int     `json:"cpu"`
 		Memory       float64 `json:"memory"`
+		// AvailableOnPlan is nil when the organization's plan could not be checked.
+		AvailableOnPlan    *bool   `json:"available_on_plan"`
+		SmallerShapeOnPlan *string `json:"smaller_shape_on_plan"`
 	} `json:"instance_shape"`
 	Agent   *JobDiagnosticsReference `json:"agent"`
 	Step    *JobDiagnosticsReference `json:"step"`
