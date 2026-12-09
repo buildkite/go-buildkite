@@ -9,52 +9,28 @@ import (
 	"strings"
 )
 
-// ReleasesService manages infrastructure registrations, observations and the
-// release deployable catalog. Deployables are distinct from job artifacts.
+// ReleasesService manages Releases Resources, their observations and statuses,
+// and the deployable catalog. Deployables are distinct from job artifacts.
 type ReleasesService struct {
 	client *Client
 }
 
-type ReleaseTargetCreate struct {
-	Name   string            `json:"name"`
-	Labels map[string]string `json:"labels,omitempty"`
+// ReleaseResourceCreate registers a Resource. Its Deployable cannot change afterwards.
+type ReleaseResourceCreate struct {
+	Name       string               `json:"name"`
+	Deployable ReleaseDeployableRef `json:"deployable"`
+	Labels     map[string]string    `json:"labels,omitempty"`
 }
 
-type ReleaseTargetUpdate struct {
+type ReleaseResourceUpdate struct {
 	Name Optional[string] `json:"name,omitzero"`
 	// Labels replaces the entire map. Some(map[string]string{}) clears it;
 	// an unset value leaves labels unchanged.
 	Labels Optional[map[string]string] `json:"labels,omitzero"`
 }
 
-type ReleaseComponentUpdate struct {
-	Name string `json:"name"`
-}
-
-type ReleaseComponentInstanceUpdate struct {
-	Name string `json:"name"`
-}
-
 type ReleaseDeployableUpdate struct {
 	Name string `json:"name"`
-}
-
-type ReleaseComponentCreate struct {
-	Name       string               `json:"name"`
-	Deployable ReleaseDeployableRef `json:"deployable"`
-}
-
-// ReleaseComponentInstanceCreate registers a catalog Component on a Target.
-// Name defaults to ComponentName when omitted.
-type ReleaseComponentInstanceCreate struct {
-	ComponentName string `json:"component_name"`
-	Name          string `json:"name,omitempty"`
-}
-
-// ReleaseComponentInstanceRegister addresses the Target by UUID in the body.
-type ReleaseComponentInstanceRegister struct {
-	ReleaseComponentInstanceCreate
-	TargetID string `json:"target_id"`
 }
 
 type ReleaseDeployableCreate struct {
@@ -76,42 +52,32 @@ type ReleaseVersionYank struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// ReleaseObservationCreate reports a fact, not desired state. EventID must be a
-// caller-supplied UUIDv7, reused with the same payload if the outcome is unknown.
-// Type is ComponentInstanceAppeared, ComponentInstanceDisappeared, or
-// ComponentInstanceVersionObserved. All require Instance. Tag is required only
-// for ComponentInstanceVersionObserved and must be omitted for the other types.
-type ReleaseObservationCreate struct {
+// ReleaseResourceVersionObserved is the only Resource observation type.
+const ReleaseResourceVersionObserved = "ResourceVersionObserved"
+
+// ReleaseResourceObservationCreate reports a fact, not desired state: the Resource
+// runs the Deployable Version VersionID, which must be published first. Set exactly
+// one of Resource (a name) or ResourceID. EventID must be a caller-supplied UUIDv7,
+// reused with the same payload if the outcome is unknown.
+type ReleaseResourceObservationCreate struct {
 	EventID    string     `json:"event_id"`
 	Type       string     `json:"type"`
-	Instance   string     `json:"instance"`
-	Tag        string     `json:"tag,omitempty"`
+	Resource   string     `json:"resource,omitempty"`
+	ResourceID string     `json:"resource_id,omitempty"`
+	VersionID  string     `json:"version_id"`
 	OccurredAt *Timestamp `json:"occurred_at,omitempty"`
 }
 
-type ReleaseObservationWriteResult struct {
-	ReleaseObservation
+type ReleaseResourceObservationWriteResult struct {
+	ReleaseResourceObservation
 	Created bool `json:"created"`
 }
 
-// ReleaseTargetRef selects an organization-owned target by name or ID, never
-// both. UUID-shaped names remain names; IDs must be selected explicitly.
-type ReleaseTargetRef struct {
+// ReleaseResourceRef selects a Resource by name or ID, never both. UUID-shaped
+// names remain names; IDs must be selected explicitly.
+type ReleaseResourceRef struct {
 	ID   string `json:"id,omitempty"`
 	Name string `json:"name,omitempty"`
-}
-
-// ReleaseComponentRef selects an organization-owned catalog Component by name or ID.
-type ReleaseComponentRef struct {
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name,omitempty"`
-}
-
-// ReleaseComponentInstanceRef selects a component instance by ID or by Target and name.
-type ReleaseComponentInstanceRef struct {
-	ID     string           `json:"id,omitempty"`
-	Target ReleaseTargetRef `json:"target,omitempty,omitzero"`
-	Name   string           `json:"name,omitempty"`
 }
 
 // ReleaseDeployableRef selects a deployable by name or ID, never both.
@@ -132,21 +98,24 @@ type ReleasesListOptions struct {
 	PerPage int    `url:"per_page,omitempty"`
 }
 
-type ReleasesObservationListOptions struct {
+// ReleasesResourceObservationListOptions filters observation history. Set at
+// most one of Resource or ResourceID; without either, history spans all Resources.
+type ReleasesResourceObservationListOptions struct {
 	ReleasesListOptions
-	Instance string `url:"instance,omitempty"`
-	Type     string `url:"type,omitempty"`
+	Resource   string `url:"resource,omitempty"`
+	ResourceID string `url:"resource_id,omitempty"`
+	Type       string `url:"type,omitempty"`
 }
 
-type ReleasesComponentInstanceListOptions struct {
+type ReleasesResourceListOptions struct {
 	ReleasesListOptions
-	// Label matches all supplied label pairs on the component instance's Target.
-	Label ReleaseTargetLabelFilters `url:"label,omitempty"`
+	// Label matches all supplied label pairs on the Resource.
+	Label ReleaseLabelFilters `url:"label,omitempty"`
 }
 
-type ReleaseTargetLabelFilters map[string]string
+type ReleaseLabelFilters map[string]string
 
-func (labels ReleaseTargetLabelFilters) EncodeValues(key string, values *url.Values) error {
+func (labels ReleaseLabelFilters) EncodeValues(key string, values *url.Values) error {
 	for name, value := range labels {
 		values.Set(key+"["+name+"]", value)
 	}
@@ -190,38 +159,16 @@ type ReleasePageLinks struct {
 	Next     ReleasePageLink `json:"next,omitempty"`
 }
 
-type ReleaseTarget struct {
-	ID         string            `json:"id"`
-	GraphQLID  string            `json:"graphql_id,omitempty"`
-	Name       string            `json:"name"`
-	Labels     map[string]string `json:"labels"`
-	URL        string            `json:"url"`
-	IDURL      string            `json:"id_url"`
-	CreatedAt  *Timestamp        `json:"created_at"`
-	ArchivedAt *Timestamp        `json:"archived_at"`
-}
-
-type ReleaseComponent struct {
+type ReleaseResource struct {
 	ID         string                   `json:"id"`
 	GraphQLID  string                   `json:"graphql_id,omitempty"`
 	Name       string                   `json:"name"`
 	Deployable ReleaseDeployableSummary `json:"deployable"`
+	Labels     map[string]string        `json:"labels"`
 	URL        string                   `json:"url"`
 	IDURL      string                   `json:"id_url"`
 	CreatedAt  *Timestamp               `json:"created_at"`
 	ArchivedAt *Timestamp               `json:"archived_at"`
-}
-
-type ReleaseComponentInstance struct {
-	ID          string     `json:"id"`
-	GraphQLID   string     `json:"graphql_id,omitempty"`
-	Name        string     `json:"name"`
-	TargetID    string     `json:"target_id"`
-	ComponentID string     `json:"component_id"`
-	URL         string     `json:"url"`
-	IDURL       string     `json:"id_url"`
-	CreatedAt   *Timestamp `json:"created_at"`
-	ArchivedAt  *Timestamp `json:"archived_at"`
 }
 
 type ReleaseDeployableSummary struct {
@@ -278,79 +225,44 @@ type ReleasePullRequest struct {
 	ID            string `json:"id,omitempty"`
 }
 
-type ReleaseComponentInstanceStatus struct {
-	TargetID          string                   `json:"target_id"`
-	Instance          string                   `json:"instance"`
-	InstanceID        string                   `json:"instance_id"`
-	Present           *bool                    `json:"present"`
-	ActiveTag         *string                  `json:"active_tag"`
-	LastActiveTag     *string                  `json:"last_active_tag"`
-	FirstSeenAt       *Timestamp               `json:"first_seen_at"`
-	LastSeenAt        *Timestamp               `json:"last_seen_at"`
-	Sequence          *int64                   `json:"sequence"`
-	CatalogResolution ReleaseCatalogResolution `json:"catalog_resolution"`
+// ReleaseResourceStatus is computed from the Resource's observations when read.
+// Every field but the Resource's identity is null until it is first observed.
+type ReleaseResourceStatus struct {
+	Resource        string     `json:"resource"`
+	ResourceID      string     `json:"resource_id"`
+	ActiveVersionID *string    `json:"active_version_id"`
+	FirstSeenAt     *Timestamp `json:"first_seen_at"`
+	LastSeenAt      *Timestamp `json:"last_seen_at"`
+	Sequence        *int64     `json:"sequence"`
 }
 
-type ReleaseCatalogResolution struct {
-	Status string  `json:"status"`
-	Reason *string `json:"reason"`
-}
-
-// ReleaseObservation is a stored observation, without the write-only created
-// flag. Optional payload fields are omitted, unlike nullable status fields.
-type ReleaseObservation struct {
-	ID                string                    `json:"id"`
-	GraphQLID         string                    `json:"graphql_id,omitempty"`
-	TargetID          string                    `json:"target_id"`
-	Sequence          int64                     `json:"sequence"`
-	EventID           string                    `json:"event_id"`
-	Type              string                    `json:"type"`
-	Instance          string                    `json:"instance"`
-	Tag               *string                   `json:"tag,omitempty"`
-	OccurredAt        *Timestamp                `json:"occurred_at"`
-	RecordedAt        *Timestamp                `json:"recorded_at"`
-	CatalogResolution *ReleaseCatalogResolution `json:"catalog_resolution,omitempty"`
+// ReleaseResourceObservation is a stored observation, without the write-only
+// created flag. Resource is the Resource's current name.
+type ReleaseResourceObservation struct {
+	ID         string     `json:"id"`
+	GraphQLID  string     `json:"graphql_id,omitempty"`
+	Resource   string     `json:"resource"`
+	ResourceID string     `json:"resource_id"`
+	Sequence   int64      `json:"sequence"`
+	EventID    string     `json:"event_id"`
+	Type       string     `json:"type"`
+	VersionID  string     `json:"version_id"`
+	OccurredAt *Timestamp `json:"occurred_at"`
+	RecordedAt *Timestamp `json:"recorded_at"`
 }
 
 func releaseSegment(value string) string {
 	return strings.ReplaceAll(url.PathEscape(value), "+", "%2B")
 }
 
-func (r ReleaseTargetRef) path() (string, error) {
+func (r ReleaseResourceRef) path() (string, error) {
 	if (r.ID == "") == (r.Name == "") {
-		return "", fmt.Errorf("target requires exactly one of name or ID")
+		return "", fmt.Errorf("resource requires exactly one of name or ID")
 	}
 	if r.ID != "" {
-		return "targets/by-id/" + releaseSegment(r.ID), nil
+		return "releases/resources/by-id/" + releaseSegment(r.ID), nil
 	}
-	return "targets/" + releaseSegment(r.Name), nil
-}
-
-func (r ReleaseComponentRef) path() (string, error) {
-	if (r.ID == "") == (r.Name == "") {
-		return "", fmt.Errorf("component requires exactly one of name or ID")
-	}
-	if r.ID != "" {
-		return "components/by-id/" + releaseSegment(r.ID), nil
-	}
-	return "components/" + releaseSegment(r.Name), nil
-}
-
-func (r ReleaseComponentInstanceRef) path() (string, error) {
-	if r.ID != "" {
-		if r.Name != "" || r.Target != (ReleaseTargetRef{}) {
-			return "", fmt.Errorf("component instance ID cannot be combined with target or name")
-		}
-		return "component-instances/by-id/" + releaseSegment(r.ID), nil
-	}
-	if r.Name == "" {
-		return "", fmt.Errorf("component instance requires an ID or target and name")
-	}
-	parent, err := r.Target.path()
-	if err != nil {
-		return "", err
-	}
-	return parent + "/instances/" + releaseSegment(r.Name), nil
+	return "releases/resources/" + releaseSegment(r.Name), nil
 }
 
 func (r ReleaseDeployableRef) path() (string, error) {
@@ -401,55 +313,31 @@ func releasesRequest[T any](ctx context.Context, s *ReleasesService, method, org
 	return result, resp, nil
 }
 
-// ListTargets returns organization-owned targets, including archived registrations.
-func (s *ReleasesService) ListTargets(ctx context.Context, org string, opt *ReleasesListOptions) (ReleasesPage[ReleaseTarget], *Response, error) {
-	return releasesRead[ReleasesPage[ReleaseTarget]](ctx, s, org, "targets", nil, opt)
+// ListResources returns the organization's Resources, including archived ones.
+func (s *ReleasesService) ListResources(ctx context.Context, org string, opt *ReleasesResourceListOptions) (ReleasesPage[ReleaseResource], *Response, error) {
+	return releasesRead[ReleasesPage[ReleaseResource]](ctx, s, org, "releases/resources", nil, opt)
 }
 
-func (s *ReleasesService) GetTarget(ctx context.Context, org string, ref ReleaseTargetRef) (ReleaseTarget, *Response, error) {
+func (s *ReleasesService) GetResource(ctx context.Context, org string, ref ReleaseResourceRef) (ReleaseResource, *Response, error) {
 	path, err := ref.path()
-	return releasesRead[ReleaseTarget](ctx, s, org, path, err, nil)
+	return releasesRead[ReleaseResource](ctx, s, org, path, err, nil)
 }
 
-func (s *ReleasesService) ListComponents(ctx context.Context, org string, opt *ReleasesListOptions) (ReleasesPage[ReleaseComponent], *Response, error) {
-	return releasesRead[ReleasesPage[ReleaseComponent]](ctx, s, org, "components", nil, opt)
-}
-
-func (s *ReleasesService) ListComponentInstances(ctx context.Context, org string, target ReleaseTargetRef, opt *ReleasesComponentInstanceListOptions) (ReleasesPage[ReleaseComponentInstance], *Response, error) {
-	path, err := target.path()
-	return releasesRead[ReleasesPage[ReleaseComponentInstance]](ctx, s, org, path+"/instances", err, opt)
-}
-
-func (s *ReleasesService) ListOrganizationComponentInstances(ctx context.Context, org string, opt *ReleasesComponentInstanceListOptions) (ReleasesPage[ReleaseComponentInstance], *Response, error) {
-	return releasesRead[ReleasesPage[ReleaseComponentInstance]](ctx, s, org, "component-instances", nil, opt)
-}
-
-func (s *ReleasesService) GetComponentInstance(ctx context.Context, org string, ref ReleaseComponentInstanceRef) (ReleaseComponentInstance, *Response, error) {
+// GetResourceStatus reads one Resource's status. There is no list of statuses:
+// read one status per Resource.
+func (s *ReleasesService) GetResourceStatus(ctx context.Context, org string, ref ReleaseResourceRef) (ReleaseResourceStatus, *Response, error) {
 	path, err := ref.path()
-	return releasesRead[ReleaseComponentInstance](ctx, s, org, path, err, nil)
+	return releasesRead[ReleaseResourceStatus](ctx, s, org, path+"/status", err, nil)
 }
 
-func (s *ReleasesService) GetComponent(ctx context.Context, org string, ref ReleaseComponentRef) (ReleaseComponent, *Response, error) {
-	path, err := ref.path()
-	return releasesRead[ReleaseComponent](ctx, s, org, path, err, nil)
-}
-
-func (s *ReleasesService) ListComponentInstanceStatuses(ctx context.Context, org string, ref ReleaseTargetRef, opt *ReleasesListOptions) (ReleasesPage[ReleaseComponentInstanceStatus], *Response, error) {
-	path, err := ref.path()
-	return releasesRead[ReleasesPage[ReleaseComponentInstanceStatus]](ctx, s, org, path+"/instance-statuses", err, opt)
-}
-
-func (s *ReleasesService) GetComponentInstanceStatus(ctx context.Context, org string, ref ReleaseTargetRef, instance string) (ReleaseComponentInstanceStatus, *Response, error) {
-	path, err := ref.path()
-	if err == nil && instance == "" {
-		err = fmt.Errorf("component instance status requires a name")
+// ListResourceObservations lists observations newest first: by the Resource's
+// sequence when filtered to one Resource, otherwise by recorded time.
+func (s *ReleasesService) ListResourceObservations(ctx context.Context, org string, opt *ReleasesResourceObservationListOptions) (ReleasesPage[ReleaseResourceObservation], *Response, error) {
+	var err error
+	if opt != nil && opt.Resource != "" && opt.ResourceID != "" {
+		err = fmt.Errorf("observation history accepts at most one of resource or resource ID")
 	}
-	return releasesRead[ReleaseComponentInstanceStatus](ctx, s, org, path+"/instance-statuses/"+releaseSegment(instance), err, nil)
-}
-
-func (s *ReleasesService) ListObservations(ctx context.Context, org string, ref ReleaseTargetRef, opt *ReleasesObservationListOptions) (ReleasesPage[ReleaseObservation], *Response, error) {
-	path, err := ref.path()
-	return releasesRead[ReleasesPage[ReleaseObservation]](ctx, s, org, path+"/observations", err, opt)
+	return releasesRead[ReleasesPage[ReleaseResourceObservation]](ctx, s, org, "releases/observations", err, opt)
 }
 
 func (s *ReleasesService) ListDeployables(ctx context.Context, org string, opt *ReleasesListOptions) (ReleasesPage[ReleaseDeployable], *Response, error) {
@@ -472,48 +360,23 @@ func (s *ReleasesService) GetVersion(ctx context.Context, org string, ref Releas
 	return releasesRead[ReleaseDeployableVersion](ctx, s, org, path, err, nil)
 }
 
-func (s *ReleasesService) CreateTarget(ctx context.Context, org string, input ReleaseTargetCreate) (ReleaseTarget, *Response, error) {
-	return releasesRequest[ReleaseTarget](ctx, s, http.MethodPost, org, "targets", nil, input)
+// CreateResource registers a Resource with a fixed Deployable and optional labels.
+func (s *ReleasesService) CreateResource(ctx context.Context, org string, input ReleaseResourceCreate) (ReleaseResource, *Response, error) {
+	_, err := input.Deployable.path()
+	return releasesRequest[ReleaseResource](ctx, s, http.MethodPost, org, "releases/resources", err, input)
 }
 
-// UpdateTarget changes the name and/or replaces labels in one request, by name or ID.
-// Archived targets accept only name-only updates.
-func (s *ReleasesService) UpdateTarget(ctx context.Context, org string, ref ReleaseTargetRef, input ReleaseTargetUpdate) (ReleaseTarget, *Response, error) {
+// UpdateResource renames and/or replaces labels in one request, by name or ID.
+// Archived Resources accept only name-only updates.
+func (s *ReleasesService) UpdateResource(ctx context.Context, org string, ref ReleaseResourceRef, input ReleaseResourceUpdate) (ReleaseResource, *Response, error) {
 	path, err := ref.path()
-	return releasesRequest[ReleaseTarget](ctx, s, http.MethodPatch, org, path, err, input)
-}
-
-// UpdateComponent renames an active or archived component by name or ID without changing its deployable binding.
-func (s *ReleasesService) UpdateComponent(ctx context.Context, org string, ref ReleaseComponentRef, input ReleaseComponentUpdate) (ReleaseComponent, *Response, error) {
-	path, err := ref.path()
-	return releasesRequest[ReleaseComponent](ctx, s, http.MethodPatch, org, path, err, input)
-}
-
-// UpdateComponentInstance renames an active or archived instance by name or ID without changing its bindings.
-// A named instance accepts a Target reference by name or ID.
-func (s *ReleasesService) UpdateComponentInstance(ctx context.Context, org string, ref ReleaseComponentInstanceRef, input ReleaseComponentInstanceUpdate) (ReleaseComponentInstance, *Response, error) {
-	path, err := ref.path()
-	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPatch, org, path, err, input)
+	return releasesRequest[ReleaseResource](ctx, s, http.MethodPatch, org, path, err, input)
 }
 
 // UpdateDeployable renames an active or archived deployable by name or ID without changing its publications.
 func (s *ReleasesService) UpdateDeployable(ctx context.Context, org string, ref ReleaseDeployableRef, input ReleaseDeployableUpdate) (ReleaseDeployable, *Response, error) {
 	path, err := ref.path()
 	return releasesRequest[ReleaseDeployable](ctx, s, http.MethodPatch, org, path, err, input)
-}
-
-func (s *ReleasesService) CreateComponent(ctx context.Context, org string, input ReleaseComponentCreate) (ReleaseComponent, *Response, error) {
-	_, err := input.Deployable.path()
-	return releasesRequest[ReleaseComponent](ctx, s, http.MethodPost, org, "components", err, input)
-}
-
-func (s *ReleasesService) CreateComponentInstance(ctx context.Context, org string, target ReleaseTargetRef, input ReleaseComponentInstanceCreate) (ReleaseComponentInstance, *Response, error) {
-	path, err := target.path()
-	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPost, org, path+"/instances", err, input)
-}
-
-func (s *ReleasesService) RegisterComponentInstance(ctx context.Context, org string, input ReleaseComponentInstanceRegister) (ReleaseComponentInstance, *Response, error) {
-	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPost, org, "component-instances", nil, input)
 }
 
 func (s *ReleasesService) CreateDeployable(ctx context.Context, org string, input ReleaseDeployableCreate) (ReleaseDeployable, *Response, error) {
@@ -535,49 +398,34 @@ func (s *ReleasesService) YankVersion(ctx context.Context, org string, ref Relea
 	return releasesRequest[ReleaseDeployableVersion](ctx, s, http.MethodPost, org, path+"/yank", err, input)
 }
 
-// AppendObservations reports 1–100 events in input order. The API returns 201
-// when all are new, or 200 when any event is a replay. Callers own event IDs and
-// recovery from unknown outcomes; this method does not generate IDs or retry
-// transport/server errors. The client's configured rate-limit retries apply.
-func (s *ReleasesService) AppendObservations(ctx context.Context, org string, target ReleaseTargetRef, events []ReleaseObservationCreate) ([]ReleaseObservationWriteResult, *Response, error) {
-	path, err := target.path()
+// AppendResourceObservations reports 1–100 events in input order. Each event
+// names its Resource, so one batch can report several. The batch is atomic. The
+// API returns 201 when all are new, or 200 when any event is a replay. Callers
+// own event IDs and recovery from unknown outcomes; this method does not generate
+// IDs or retry transport/server errors. The client's configured rate-limit retries apply.
+func (s *ReleasesService) AppendResourceObservations(ctx context.Context, org string, events []ReleaseResourceObservationCreate) ([]ReleaseResourceObservationWriteResult, *Response, error) {
+	var err error
+	for _, event := range events {
+		if (event.Resource == "") == (event.ResourceID == "") {
+			err = fmt.Errorf("observation requires exactly one of resource or resource ID")
+			break
+		}
+	}
 	input := struct {
-		Events []ReleaseObservationCreate `json:"events"`
+		Events []ReleaseResourceObservationCreate `json:"events"`
 	}{Events: events}
-	return releasesRequest[[]ReleaseObservationWriteResult](ctx, s, http.MethodPost, org, path+"/observations", err, input)
+	return releasesRequest[[]ReleaseResourceObservationWriteResult](ctx, s, http.MethodPost, org, "releases/observations", err, input)
 }
 
-// ArchiveTarget also archives its active component instances, without deleting history.
-func (s *ReleasesService) ArchiveTarget(ctx context.Context, org string, ref ReleaseTargetRef) (ReleaseTarget, *Response, error) {
+// ArchiveResource keeps the Resource's history and name. Archived Resources still accept observations.
+func (s *ReleasesService) ArchiveResource(ctx context.Context, org string, ref ReleaseResourceRef) (ReleaseResource, *Response, error) {
 	path, err := ref.path()
-	return releasesRequest[ReleaseTarget](ctx, s, http.MethodPost, org, path+"/archive", err, struct{}{})
+	return releasesRequest[ReleaseResource](ctx, s, http.MethodPost, org, path+"/archive", err, struct{}{})
 }
 
-// UnarchiveTarget restores only the Target, not its component instances.
-func (s *ReleasesService) UnarchiveTarget(ctx context.Context, org string, ref ReleaseTargetRef) (ReleaseTarget, *Response, error) {
+func (s *ReleasesService) UnarchiveResource(ctx context.Context, org string, ref ReleaseResourceRef) (ReleaseResource, *Response, error) {
 	path, err := ref.path()
-	return releasesRequest[ReleaseTarget](ctx, s, http.MethodPost, org, path+"/unarchive", err, struct{}{})
-}
-
-func (s *ReleasesService) ArchiveComponent(ctx context.Context, org string, ref ReleaseComponentRef) (ReleaseComponent, *Response, error) {
-	path, err := ref.path()
-	return releasesRequest[ReleaseComponent](ctx, s, http.MethodPost, org, path+"/archive", err, struct{}{})
-}
-
-func (s *ReleasesService) UnarchiveComponent(ctx context.Context, org string, ref ReleaseComponentRef) (ReleaseComponent, *Response, error) {
-	path, err := ref.path()
-	return releasesRequest[ReleaseComponent](ctx, s, http.MethodPost, org, path+"/unarchive", err, struct{}{})
-}
-
-func (s *ReleasesService) ArchiveComponentInstance(ctx context.Context, org string, ref ReleaseComponentInstanceRef) (ReleaseComponentInstance, *Response, error) {
-	path, err := ref.path()
-	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPost, org, path+"/archive", err, struct{}{})
-}
-
-// UnarchiveComponentInstance requires an active Target.
-func (s *ReleasesService) UnarchiveComponentInstance(ctx context.Context, org string, ref ReleaseComponentInstanceRef) (ReleaseComponentInstance, *Response, error) {
-	path, err := ref.path()
-	return releasesRequest[ReleaseComponentInstance](ctx, s, http.MethodPost, org, path+"/unarchive", err, struct{}{})
+	return releasesRequest[ReleaseResource](ctx, s, http.MethodPost, org, path+"/unarchive", err, struct{}{})
 }
 
 func (s *ReleasesService) ArchiveDeployable(ctx context.Context, org string, ref ReleaseDeployableRef) (ReleaseDeployable, *Response, error) {
