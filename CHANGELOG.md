@@ -1,3 +1,9 @@
+## [v5.38.0](https://github.com/buildkite/go-buildkite/compare/v5.37.0...v5.38.0) (2026-12-09)
+
+The Releases API interfaces are in preview. This release replaces Releases Targets, Components and Component Instances with Resources, at `/releases/resources` and `/releases/observations`. Every Target, Component, Component Instance and per-Target observation type and method is removed, including `ReleasesComponentInstanceListOptions`, `ReleasesObservationListOptions` and `ReleaseCatalogResolution`. Use `ReleaseResource*` with `ListResources`, `GetResource`, `CreateResource`, `UpdateResource`, `ArchiveResource`, `UnarchiveResource`, `GetResourceStatus`, `ListResourceObservations` and `AppendResourceObservations`. `ReleaseTargetLabelFilters` is now `ReleaseLabelFilters`. A version observation names a Deployable Version by `VersionID` instead of a tag, and there is no list of statuses: read each Resource's status with `GetResourceStatus`. Callers that use the preview API need updates.
+
+* Replace Releases Targets, Components and Instances with Resources [#464](https://github.com/buildkite/go-buildkite/pull/464) ([hartror](https://github.com/hartror))
+
 ## [v5.37.0](https://github.com/buildkite/go-buildkite/compare/v5.36.0...v5.37.0) (2026-12-07)
 
 The Releases API interfaces are in preview. This release renames Releases artifacts to deployables: the `ReleaseArtifact*` types are now `ReleaseDeployable*`, the artifact methods are now `ListDeployables`, `GetDeployable`, `CreateDeployable`, `UpdateDeployable`, `ArchiveDeployable` and `UnarchiveDeployable`, and `ReleaseComponent` and `ReleaseComponentCreate` use a `Deployable` field. Callers that use the preview API need updates.
