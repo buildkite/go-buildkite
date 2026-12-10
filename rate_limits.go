@@ -19,10 +19,15 @@ type RateLimit struct {
 	Scopes *RateLimitScopes `json:"scopes,omitempty"`
 }
 
-// RateLimitScopes are returned with both REST and GraphQL information
+// RateLimitScopes contains the organization's REST and GraphQL limits, the
+// caller's per-user REST limit for the requested organization, and the caller's
+// remote MCP limit across all organizations. RESTUser and MCP are nil when
+// their scopes are null or absent in the response.
 type RateLimitScopes struct {
-	GraphQL *RateLimitDetails `json:"graphql,omitempty"`
-	REST    *RateLimitDetails `json:"rest,omitempty"`
+	GraphQL  *RateLimitDetails `json:"graphql"`
+	REST     *RateLimitDetails `json:"rest"`
+	RESTUser *RateLimitDetails `json:"rest_user"`
+	MCP      *RateLimitDetails `json:"mcp"`
 }
 
 // RateLimitDetails describes the shape of a scope's response
