@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -434,5 +435,81 @@ func TestClusterTokensService_Delete(t *testing.T) {
 	_, err := client.ClusterTokens.Delete(context.Background(), "my-great-org", "b7c9bc4f-526f-4c18-a3be-dc854ab75d57", "9cb33339-1c4a-4020-9aeb-3319b2e1f054")
 	if err != nil {
 		t.Errorf("TestClusterTokens.Delete returned error: %v", err)
+	}
+}
+
+func TestClusterTokensService_RevokeAgentAccess(t *testing.T) {
+	t.Parallel()
+
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+
+	server.HandleFunc("/v2/organizations/my-great-org/clusters/b7c9bc4f-526f-4c18-a3be-dc854ab75d57/tokens/9cb33339-1c4a-4020-9aeb-3319b2e1f054/agent-access-revocation", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, "PUT")
+		if body, _ := io.ReadAll(r.Body); len(body) != 0 {
+			t.Errorf("request body = %q, want none", body)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = fmt.Fprint(w, `{
+			"id": "9cb33339-1c4a-4020-9aeb-3319b2e1f054",
+			"revoked_at": "2026-12-07T04:30:00.123456Z",
+			"agent_access_revoked_at": "2026-12-07T04:30:01.654321Z",
+			"agent_access_revocation_completed_at": null
+		}`)
+	})
+
+	got, resp, err := client.ClusterTokens.RevokeAgentAccess(context.Background(), "my-great-org", "b7c9bc4f-526f-4c18-a3be-dc854ab75d57", "9cb33339-1c4a-4020-9aeb-3319b2e1f054")
+	if err != nil {
+		t.Fatalf("RevokeAgentAccess returned error: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusAccepted {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusAccepted)
+	}
+
+	want := ClusterTokenAgentAccessRevocation{
+		ID:                   "9cb33339-1c4a-4020-9aeb-3319b2e1f054",
+		RevokedAt:            NewTimestamp(time.Date(2026, 12, 7, 4, 30, 0, 123456000, time.UTC)),
+		AgentAccessRevokedAt: NewTimestamp(time.Date(2026, 12, 7, 4, 30, 1, 654321000, time.UTC)),
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("RevokeAgentAccess diff (-want +got):\n%s", diff)
+	}
+}
+
+func TestClusterTokensService_ListIncludeRevoked(t *testing.T) {
+	t.Parallel()
+
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+
+	server.HandleFunc("/v2/organizations/my-great-org/clusters/b7c9bc4f-526f-4c18-a3be-dc854ab75d57/tokens", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, "GET")
+		testFormValues(t, r, values{"include_revoked": "true", "page": "2"})
+		_, _ = fmt.Fprint(w, `[{
+			"id": "9cb33339-1c4a-4020-9aeb-3319b2e1f054",
+			"revoked_at": "2026-12-07T04:30:00Z",
+			"agent_access_revoked_at": "2026-12-07T04:30:00Z",
+			"agent_access_revocation_completed_at": "2026-12-07T04:35:00Z"
+		}]`)
+	})
+
+	got, _, err := client.ClusterTokens.List(context.Background(), "my-great-org", "b7c9bc4f-526f-4c18-a3be-dc854ab75d57", &ClusterTokensListOptions{
+		ListOptions:    ListOptions{Page: 2},
+		IncludeRevoked: true,
+	})
+	if err != nil {
+		t.Fatalf("List returned error: %v", err)
+	}
+
+	revokedAt := NewTimestamp(time.Date(2026, 12, 7, 4, 30, 0, 0, time.UTC))
+	want := []ClusterToken{{
+		ID:                               "9cb33339-1c4a-4020-9aeb-3319b2e1f054",
+		RevokedAt:                        revokedAt,
+		AgentAccessRevokedAt:             revokedAt,
+		AgentAccessRevocationCompletedAt: NewTimestamp(time.Date(2026, 12, 7, 4, 35, 0, 0, time.UTC)),
+	}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("List diff (-want +got):\n%s", diff)
 	}
 }

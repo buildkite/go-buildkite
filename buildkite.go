@@ -58,6 +58,7 @@ type Client struct {
 	Clusters                     *ClustersService
 	ClusterQueues                *ClusterQueuesService
 	ClusterTokens                *ClusterTokensService
+	AgentTrustPolicies           *AgentTrustPoliciesService
 	ClusterSecrets               *ClusterSecretsService
 	ClusterMaintainers           *ClusterMaintainersService
 	Emojis                       *EmojisService
@@ -238,6 +239,7 @@ func (c *Client) populateDefaultServices() {
 	c.Clusters = &ClustersService{c}
 	c.ClusterQueues = &ClusterQueuesService{c}
 	c.ClusterTokens = &ClusterTokensService{c}
+	c.AgentTrustPolicies = &AgentTrustPoliciesService{c}
 	c.ClusterSecrets = &ClusterSecretsService{c}
 	c.ClusterMaintainers = &ClusterMaintainersService{c}
 	c.Emojis = &EmojisService{c}
