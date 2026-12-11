@@ -151,6 +151,36 @@ disabled. `ClusterToken` retains this distinction: nil permission/queue slices
 and a nil `AllowAllQueues` are absent when marshaled, while empty slices and an
 explicit false are retained as `[]` and `false`.
 
+## Agent access revocation
+
+Deleting a cluster token or an agent trust policy stops new agents registering
+with it, but agents that already registered keep running. `RevokeAgentAccess`
+on `client.ClusterTokens` or `client.AgentTrustPolicies` also disconnects those
+agents. It deletes the token or policy if needed and returns once the work is
+queued. Poll `ClusterTokens.List` with `IncludeRevoked`, or
+`AgentTrustPolicies.Get` with `IncludeDeleted`, until
+`AgentAccessRevocationCompletedAt` is set.
+
+## Agent trust policies
+
+`client.AgentTrustPolicies` manages the OIDC trust policies that let agents
+register in a cluster without a cluster token. `List` uses cursor pagination;
+follow `Links.Next.ToOptions()` for the next page.
+
+`AgentTrustPolicyUpdate` only sends the fields you set. `Null[string]()` clears
+`AllowedIPAddresses` (any IP) or `OIDCClaimConditions`. Queue IDs sent without
+`AllowAllQueues` restrict the policy to those queues, and `AllowAllQueues:
+Some(true)` clears the queue bindings. The API rejects `AllowAllQueues:
+Some(true)` together with nonempty `AllowedQueueIDs`.
+
+```go
+policy, _, err := client.AgentTrustPolicies.Update(ctx, org, clusterID, policyID, buildkite.AgentTrustPolicyUpdate{
+    AllowedQueueIDs:    buildkite.Some([]string{queueUUID}),
+    AllowedIPAddresses: buildkite.Null[string](),
+    Enabled:            buildkite.Some(false),
+})
+```
+
 ## GitHub pipeline settings
 
 Use `GitHubSettingsInput` in `CreatePipeline.ProviderSettings` or

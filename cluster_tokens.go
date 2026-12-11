@@ -30,6 +30,22 @@ type ClusterToken struct {
 	Permissions     []string `json:"permissions,omitzero"`
 	AllowAllQueues  *bool    `json:"allow_all_queues,omitempty"`
 	AllowedQueueIDs []string `json:"allowed_queue_ids,omitzero"`
+	// RevokedAt is set on revoked tokens, which the API only lists when
+	// IncludeRevoked is set.
+	RevokedAt                        *Timestamp `json:"revoked_at,omitempty"`
+	AgentAccessRevokedAt             *Timestamp `json:"agent_access_revoked_at,omitempty"`
+	AgentAccessRevocationCompletedAt *Timestamp `json:"agent_access_revocation_completed_at,omitempty"`
+}
+
+// ClusterTokenAgentAccessRevocation is the API's response to revoking the
+// agent access of a cluster token.
+type ClusterTokenAgentAccessRevocation struct {
+	ID                   string     `json:"id,omitempty"`
+	RevokedAt            *Timestamp `json:"revoked_at,omitempty"`
+	AgentAccessRevokedAt *Timestamp `json:"agent_access_revoked_at,omitempty"`
+	// AgentAccessRevocationCompletedAt is nil until every agent that
+	// registered with the token has been disconnected.
+	AgentAccessRevocationCompletedAt *Timestamp `json:"agent_access_revocation_completed_at,omitempty"`
 }
 
 // ClusterTokenCreate represents the request body for creating a cluster token.
@@ -69,6 +85,8 @@ type ClusterTokenUpdate struct {
 
 type ClusterTokensListOptions struct {
 	ListOptions
+	// IncludeRevoked includes revoked tokens.
+	IncludeRevoked bool `url:"include_revoked,omitempty"`
 }
 
 func (cts *ClusterTokensService) List(ctx context.Context, org, clusterID string, opt *ClusterTokensListOptions) ([]ClusterToken, *Response, error) {
@@ -148,4 +166,25 @@ func (cts *ClusterTokensService) Delete(ctx context.Context, org, clusterID, tok
 	}
 
 	return cts.client.Do(req, nil)
+}
+
+// RevokeAgentAccess revokes the token if it isn't revoked already, and
+// disconnects every agent that registered with it. Disconnection happens in
+// the background; poll List with IncludeRevoked until the token's
+// AgentAccessRevocationCompletedAt is set. It's safe to retry, including after
+// a 503 when the server couldn't queue the work.
+func (cts *ClusterTokensService) RevokeAgentAccess(ctx context.Context, org, clusterID, tokenID string) (ClusterTokenAgentAccessRevocation, *Response, error) {
+	u := fmt.Sprintf("v2/organizations/%s/clusters/%s/tokens/%s/agent-access-revocation", org, clusterID, tokenID)
+	req, err := cts.client.NewRequest(ctx, "PUT", u, nil)
+	if err != nil {
+		return ClusterTokenAgentAccessRevocation{}, nil, err
+	}
+
+	var revocation ClusterTokenAgentAccessRevocation
+	resp, err := cts.client.Do(req, &revocation)
+	if err != nil {
+		return ClusterTokenAgentAccessRevocation{}, resp, err
+	}
+
+	return revocation, resp, nil
 }
