@@ -2,7 +2,7 @@
 
 This release adds support for managing Agent Trust Policies (currently in private preview) via the REST API. Trust policies allow your agents to register using OIDC tokens, rather than needing access to a long-lived cluster tokens.
 
-It also adds the ability to hard-revoke all of the access that a cluster token currently has using `ClusterTokenService.RevokeAgentAccess`. Agents currently using that token get immediately kicked off of buildkite.
+It also adds the ability to revoke a cluster token and disconnect agents registered with it using `ClusterTokensService.RevokeAgentAccess`. Disconnection happens in the background; poll `ClusterTokens.List` with `IncludeRevoked` until `AgentAccessRevocationCompletedAt` is set.
 
 * Add agent trust policies and agent access revocation [#470](https://github.com/buildkite/go-buildkite/pull/470) ([moskyb](https://github.com/moskyb))
 * Preserve instance shape plan availability in job diagnostics [#466](https://github.com/buildkite/go-buildkite/pull/466) ([halogenandtoast](https://github.com/halogenandtoast))
