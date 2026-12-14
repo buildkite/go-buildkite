@@ -1,3 +1,12 @@
+## [v5.39.0](https://github.com/buildkite/go-buildkite/compare/v5.38.0...v5.39.0) (2026-12-14)
+
+This release adds support for managing Agent Trust Policies (currently in private preview) via the REST API. Trust policies allow your agents to register using OIDC tokens, rather than needing access to a long-lived cluster tokens.
+
+It also adds the ability to hard-revoke all of the access that a cluster token currently has using `ClusterTokenService.RevokeAgentAccess`. Agents currently using that token get immediately kicked off of buildkite.
+
+* Add agent trust policies and agent access revocation [#470](https://github.com/buildkite/go-buildkite/pull/470) ([moskyb](https://github.com/moskyb))
+* Preserve instance shape plan availability in job diagnostics [#466](https://github.com/buildkite/go-buildkite/pull/466) ([halogenandtoast](https://github.com/halogenandtoast))
+
 ## [v5.38.0](https://github.com/buildkite/go-buildkite/compare/v5.37.0...v5.38.0) (2026-12-09)
 
 The Releases API interfaces are in preview. This release replaces Releases Targets, Components and Component Instances with Resources, at `/releases/resources` and `/releases/observations`. Every Target, Component, Component Instance and per-Target observation type and method is removed, including `ReleasesComponentInstanceListOptions`, `ReleasesObservationListOptions` and `ReleaseCatalogResolution`. Use `ReleaseResource*` with `ListResources`, `GetResource`, `CreateResource`, `UpdateResource`, `ArchiveResource`, `UnarchiveResource`, `GetResourceStatus`, `ListResourceObservations` and `AppendResourceObservations`. `ReleaseTargetLabelFilters` is now `ReleaseLabelFilters`. A version observation names a Deployable Version by `VersionID` instead of a tag, and there is no list of statuses: read each Resource's status with `GetResourceStatus`. Callers that use the preview API need updates.
