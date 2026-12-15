@@ -19,8 +19,9 @@ const releaseTestTag = " 2026.11-RC1/候補 "
 
 // Fixtures follow the API contract, including required nulls and omitted fields.
 const releaseResourceJSON = `{"id":"resource-id","graphql_id":"opaque-resource","name":"checkout-blue","deployable":{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service"},"labels":{"region":"au","empty":"","space":" "},"url":"https://api.example/resource","id_url":"https://api.example/resource-id","created_at":"2026-09-20T01:02:03Z","archived_at":"2026-09-21T01:02:03Z"}`
-const releaseDeployableJSON = `{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service","url":"https://api.example/deployable","id_url":"https://api.example/deployable-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
-const releaseVersionJSON = `{"id":"version-id","graphql_id":"opaque-version","tag":"` + releaseTestTag + `","source_url":null,"source_build":null,"pull_requests":[{"url":"https://github.com/acme/api/pull/12","provider":"github","repository_url":"https://github.com/acme/api","id":"12"},{"url":"https://example.com/pr/2"}],"created_by":null,"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`
+const releaseTestDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+const releaseDeployableJSON = `{"id":"deployable-id","graphql_id":"opaque-deployable","name":"service","type":"oci_image","url":"https://api.example/deployable","id_url":"https://api.example/deployable-id","created_at":"2026-09-20T01:02:03Z","archived_at":null}`
+const releaseVersionJSON = `{"id":"version-id","graphql_id":"opaque-version","type":"oci_image","digest":"` + releaseTestDigest + `","tag":"` + releaseTestTag + `","source_url":null,"source_build":null,"pull_requests":[{"url":"https://github.com/acme/api/pull/12","provider":"github","repository_url":"https://github.com/acme/api","id":"12"},{"url":"https://example.com/pr/2"}],"created_by":null,"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`
 const releaseStatusJSON = `{"resource":"checkout-blue","resource_id":"resource-id","active_version_id":"version-id","first_seen_at":"2026-09-20T01:02:03Z","last_seen_at":"2026-09-21T01:02:03Z","sequence":9007199254740993}`
 const releaseObservationJSON = `{"id":"observation-id","graphql_id":"opaque-observation","resource":"checkout-blue","resource_id":"resource-id","sequence":9007199254740993,"event_id":"` + releaseTestID + `","type":"ResourceVersionObserved","version_id":"version-id","occurred_at":"2026-09-20T01:02:03Z","recorded_at":"2026-09-20T01:03:04Z"}`
 
@@ -33,6 +34,7 @@ var (
 	releaseLaterAt          = NewTimestamp(time.Date(2026, 9, 21, 1, 2, 3, 0, time.UTC))
 	releaseRecordedAt       = NewTimestamp(time.Date(2026, 9, 20, 1, 3, 4, 0, time.UTC))
 	releaseTag              = releaseTestTag
+	releaseDigest           = releaseTestDigest
 	releaseVersionID        = "version-id"
 	releaseSequence   int64 = 9007199254740993
 	releaseResource         = ReleaseResource{
@@ -43,11 +45,11 @@ var (
 		CreatedAt: releaseCreatedAt, ArchivedAt: releaseLaterAt,
 	}
 	releaseDeployable = ReleaseDeployable{
-		ID: "deployable-id", GraphQLID: "opaque-deployable", Name: "service",
+		ID: "deployable-id", GraphQLID: "opaque-deployable", Name: "service", Type: ReleaseDeployableTypeOCIImage,
 		URL: "https://api.example/deployable", IDURL: "https://api.example/deployable-id", CreatedAt: releaseCreatedAt,
 	}
 	releaseVersion = ReleaseDeployableVersion{
-		ID: "version-id", GraphQLID: "opaque-version", Tag: &releaseTag,
+		ID: "version-id", GraphQLID: "opaque-version", Type: ReleaseDeployableTypeOCIImage, Digest: &releaseDigest, Tag: &releaseTag,
 		PullRequests: []ReleasePullRequest{
 			{URL: "https://github.com/acme/api/pull/12", Provider: "github", RepositoryURL: "https://github.com/acme/api", ID: "12"},
 			{URL: "https://example.com/pr/2"},
@@ -374,11 +376,11 @@ func TestReleasesService_CreateDeployable(t *testing.T) {
 	t.Cleanup(teardown)
 	server.HandleFunc("/v2/organizations/acme/deployables", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodPost)
-		assertRequestJSON(t, r, `{"name":"service"}`)
+		assertRequestJSON(t, r, `{"name":"service","type":"oci_image"}`)
 		w.WriteHeader(http.StatusCreated)
 		_, _ = fmt.Fprint(w, releaseDeployableJSON)
 	})
-	got, resp, err := client.Releases.CreateDeployable(context.Background(), "acme", ReleaseDeployableCreate{Name: "service"})
+	got, resp, err := client.Releases.CreateDeployable(context.Background(), "acme", ReleaseDeployableCreate{Name: "service", Type: ReleaseDeployableTypeOCIImage})
 	if err != nil || resp == nil || resp.StatusCode != http.StatusCreated {
 		t.Fatalf("response=%#v, error=%v", resp, err)
 	}
@@ -396,12 +398,16 @@ func TestReleasesService_PublishVersion(t *testing.T) {
 	}{
 		{
 			name: "Deployable name", deployable: ReleaseDeployableRef{Name: "service"}, path: "deployables/service/versions",
-			input:   ReleaseVersionPublish{Tag: releaseTestTag, SourceBuild: Some(ReleaseReference{ID: "build-id"}), PullRequests: []ReleasePullRequest{{URL: "https://example.com/pr/2"}}},
-			request: `{"tag":"` + releaseTestTag + `","source_build":{"id":"build-id"},"pull_requests":[{"url":"https://example.com/pr/2"}]}`,
+			input: ReleaseVersionPublish{
+				Type: ReleaseDeployableTypeOCIImage, Digest: releaseTestDigest, Tag: releaseTestTag,
+				SourceBuild: Some(ReleaseReference{ID: "build-id"}), PullRequests: []ReleasePullRequest{{URL: "https://example.com/pr/2"}},
+			},
+			request: `{"type":"oci_image","digest":"` + releaseTestDigest + `","tag":"` + releaseTestTag + `","source_build":{"id":"build-id"},"pull_requests":[{"url":"https://example.com/pr/2"}]}`,
 		},
 		{
 			name: "Deployable ID", deployable: ReleaseDeployableRef{ID: releaseTestID}, path: "deployables/by-id/" + releaseTestID + "/versions",
-			input: ReleaseVersionPublish{Tag: releaseTestTag}, request: `{"tag":"` + releaseTestTag + `"}`,
+			input:   ReleaseVersionPublish{Type: ReleaseDeployableTypeOCIImage, Digest: releaseTestDigest, Tag: releaseTestTag},
+			request: `{"type":"oci_image","digest":"` + releaseTestDigest + `","tag":"` + releaseTestTag + `"}`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -422,6 +428,37 @@ func TestReleasesService_PublishVersion(t *testing.T) {
 				t.Fatalf("response=%#v, error=%v", resp, err)
 			}
 			assertReleaseResponse(t, got, releaseVersion, releaseVersionJSON)
+		})
+	}
+}
+
+func TestReleasesService_PublishGenericVersion(t *testing.T) {
+	t.Parallel()
+	const versionJSON = `{"id":"version-id","type":"generic","identifier":"chart-sha256-abc","tag":"1.4.2","source_url":null,"source_build":null,"pull_requests":[],"created_by":null,"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`
+	identifier, tag := "chart-sha256-abc", "1.4.2"
+	want := ReleaseDeployableVersion{
+		ID: "version-id", Type: ReleaseDeployableTypeGeneric, Identifier: &identifier, Tag: &tag, PullRequests: []ReleasePullRequest{},
+		URL: "https://api.example/version", IDURL: "https://api.example/version-id", CreatedAt: releaseCreatedAt,
+	}
+
+	// A replayed identifier returns the existing Version with 200 instead of 201.
+	for _, status := range []int{http.StatusCreated, http.StatusOK} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			server.HandleFunc("/v2/organizations/acme/deployables/chart/versions", func(w http.ResponseWriter, r *http.Request) {
+				testMethod(t, r, http.MethodPost)
+				assertRequestJSON(t, r, `{"type":"generic","identifier":"chart-sha256-abc","tag":"1.4.2"}`)
+				w.WriteHeader(status)
+				_, _ = fmt.Fprint(w, versionJSON)
+			})
+			got, resp, err := client.Releases.PublishVersion(context.Background(), "acme", ReleaseDeployableRef{Name: "chart"},
+				ReleaseVersionPublish{Type: ReleaseDeployableTypeGeneric, Identifier: identifier, Tag: tag})
+			if err != nil || resp == nil || resp.StatusCode != status {
+				t.Fatalf("response=%#v, error=%v", resp, err)
+			}
+			assertReleaseResponse(t, got, want, versionJSON)
 		})
 	}
 }
@@ -510,9 +547,9 @@ func TestReleasesService_GetVersion(t *testing.T) {
 		{name: "published", body: releaseVersionJSON, want: releaseVersion},
 		{
 			name: "yanked provenance",
-			body: `{"id":"version-id","tag":"` + releaseTestTag + `","source_url":"opaque source","source_build":{"id":"build-id"},"pull_requests":[],"created_by":{"id":"user-id","graphql_id":"opaque-user","name":null,"email":"person@example.com","avatar_url":null,"created_at":"2026-09-20T01:02:03Z"},"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":true,"yanked_at":"2026-09-21T01:02:03Z","yank_reason":"withdrawn"}`,
+			body: `{"id":"version-id","type":"oci_image","digest":"` + releaseTestDigest + `","tag":"` + releaseTestTag + `","source_url":"opaque source","source_build":{"id":"build-id"},"pull_requests":[],"created_by":{"id":"user-id","graphql_id":"opaque-user","name":null,"email":"person@example.com","avatar_url":null,"created_at":"2026-09-20T01:02:03Z"},"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":true,"yanked_at":"2026-09-21T01:02:03Z","yank_reason":"withdrawn"}`,
 			want: ReleaseDeployableVersion{
-				ID: "version-id", Tag: &releaseTag, SourceURL: &source, SourceBuild: &ReleaseReference{ID: "build-id"},
+				ID: "version-id", Type: ReleaseDeployableTypeOCIImage, Digest: &releaseDigest, Tag: &releaseTag, SourceURL: &source, SourceBuild: &ReleaseReference{ID: "build-id"},
 				PullRequests: []ReleasePullRequest{},
 				CreatedBy:    &ReleaseCreator{ID: "user-id", GraphQLID: "opaque-user", Email: &email, CreatedAt: releaseCreatedAt},
 				URL:          "https://api.example/version", IDURL: "https://api.example/version-id", CreatedAt: releaseCreatedAt,
@@ -520,10 +557,10 @@ func TestReleasesService_GetVersion(t *testing.T) {
 			},
 		},
 		{
-			name: "legacy tagless publication",
-			body: `{"id":"legacy-id","tag":null,"source_url":null,"source_build":null,"pull_requests":[],"created_by":null,"url":"https://api.example/legacy","id_url":"https://api.example/legacy","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`,
+			name: "legacy publication without a tag or identifier",
+			body: `{"id":"legacy-id","type":"generic","identifier":null,"tag":null,"source_url":null,"source_build":null,"pull_requests":[],"created_by":null,"url":"https://api.example/legacy","id_url":"https://api.example/legacy","created_at":"2026-09-20T01:02:03Z","yanked":false,"yanked_at":null,"yank_reason":null}`,
 			want: ReleaseDeployableVersion{
-				ID: "legacy-id", PullRequests: []ReleasePullRequest{},
+				ID: "legacy-id", Type: ReleaseDeployableTypeGeneric, PullRequests: []ReleasePullRequest{},
 				URL: "https://api.example/legacy", IDURL: "https://api.example/legacy", CreatedAt: releaseCreatedAt,
 			},
 		},
@@ -565,15 +602,15 @@ func TestReleasesService_OptionalFields(t *testing.T) {
 			},
 		},
 		{
-			name: "explicit null provenance", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_build":null,"source_url":null}`,
+			name: "explicit null provenance", path: "deployables/service/versions", request: `{"type":"generic","identifier":"abc","tag":"` + releaseTestTag + `","source_build":null,"source_url":null}`,
 			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceURL: Null[string]()})
+				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Type: ReleaseDeployableTypeGeneric, Identifier: "abc", Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceURL: Null[string]()})
 			},
 		},
 		{
-			name: "empty source", path: "deployables/service/versions", request: `{"tag":"` + releaseTestTag + `","source_url":""}`,
+			name: "empty source", path: "deployables/service/versions", request: `{"type":"generic","identifier":"abc","tag":"` + releaseTestTag + `","source_url":""}`,
 			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Tag: releaseTestTag, SourceURL: Some("")})
+				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Type: ReleaseDeployableTypeGeneric, Identifier: "abc", Tag: releaseTestTag, SourceURL: Some("")})
 			},
 		},
 		{
