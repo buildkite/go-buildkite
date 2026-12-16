@@ -400,9 +400,9 @@ func TestReleasesService_PublishVersion(t *testing.T) {
 			name: "Deployable name", deployable: ReleaseDeployableRef{Name: "service"}, path: "deployables/service/versions",
 			input: ReleaseVersionPublish{
 				Type: ReleaseDeployableTypeOCIImage, Digest: releaseTestDigest, Tag: releaseTestTag,
-				SourceBuild: Some(ReleaseReference{ID: "build-id"}), PullRequests: []ReleasePullRequest{{URL: "https://example.com/pr/2"}},
+				SourceBuild: Some(ReleaseReference{ID: "build-id"}), SourceJob: Some(ReleaseReference{ID: "job-id"}), PullRequests: []ReleasePullRequest{{URL: "https://example.com/pr/2"}},
 			},
-			request: `{"type":"oci_image","digest":"` + releaseTestDigest + `","tag":"` + releaseTestTag + `","source_build":{"id":"build-id"},"pull_requests":[{"url":"https://example.com/pr/2"}]}`,
+			request: `{"type":"oci_image","digest":"` + releaseTestDigest + `","tag":"` + releaseTestTag + `","source_build":{"id":"build-id"},"source_job":{"id":"job-id"},"pull_requests":[{"url":"https://example.com/pr/2"}]}`,
 		},
 		{
 			name: "Deployable ID", deployable: ReleaseDeployableRef{ID: releaseTestID}, path: "deployables/by-id/" + releaseTestID + "/versions",
@@ -602,9 +602,9 @@ func TestReleasesService_OptionalFields(t *testing.T) {
 			},
 		},
 		{
-			name: "explicit null provenance", path: "deployables/service/versions", request: `{"type":"generic","identifier":"abc","tag":"` + releaseTestTag + `","source_build":null,"source_url":null}`,
+			name: "explicit null provenance", path: "deployables/service/versions", request: `{"type":"generic","identifier":"abc","tag":"` + releaseTestTag + `","source_build":null,"source_job":null,"source_url":null}`,
 			call: func(s *ReleasesService) (any, *Response, error) {
-				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Type: ReleaseDeployableTypeGeneric, Identifier: "abc", Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceURL: Null[string]()})
+				return s.PublishVersion(ctx, "acme", ReleaseDeployableRef{Name: "service"}, ReleaseVersionPublish{Type: ReleaseDeployableTypeGeneric, Identifier: "abc", Tag: releaseTestTag, SourceBuild: Null[ReleaseReference](), SourceJob: Null[ReleaseReference](), SourceURL: Null[string]()})
 			},
 		},
 		{

@@ -65,7 +65,11 @@ type ReleaseVersionPublish struct {
 	Tag string `json:"tag"`
 	// An unset SourceBuild uses the agent OIDC token's build, if any.
 	// Null[ReleaseReference]() explicitly records no source build.
-	SourceBuild  Optional[ReleaseReference] `json:"source_build,omitzero"`
+	SourceBuild Optional[ReleaseReference] `json:"source_build,omitzero"`
+	// SourceJob is the job that published, which must be in SourceBuild. It is recorded
+	// on the publication and not returned. When SourceJob and SourceBuild are both unset,
+	// the agent OIDC token's job is used, if any. Setting only SourceBuild records no job.
+	SourceJob    Optional[ReleaseReference] `json:"source_job,omitzero"`
 	SourceURL    Optional[string]           `json:"source_url,omitzero"`
 	PullRequests []ReleasePullRequest       `json:"pull_requests,omitempty"`
 }
@@ -425,8 +429,9 @@ func (s *ReleasesService) CreateDeployable(ctx context.Context, org string, inpu
 }
 
 // PublishVersion creates a Version (HTTP 201). If the deployable already has a Version
-// with the input's Identifier or Digest, it returns that Version unchanged (HTTP 200)
-// without comparing the rest of the input, so a failed publish can be retried.
+// with the input's Identifier or Digest and Tag, it returns that Version unchanged
+// (HTTP 200), so a failed publish can be retried. Each accepted publish records its own
+// provenance. The same Identifier or Digest with a different Tag fails (HTTP 409).
 // It does not upload content.
 func (s *ReleasesService) PublishVersion(ctx context.Context, org string, deployable ReleaseDeployableRef, input ReleaseVersionPublish) (ReleaseDeployableVersion, *Response, error) {
 	path, err := deployable.path()
