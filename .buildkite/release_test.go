@@ -290,6 +290,7 @@ func TestCheckPR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read repo CHANGELOG.md: %v", err)
 	}
+	largeBase := defaultBaseChangelog + "\n" + string(realChangelog)
 	largeHead := defaultHeadChangelog + "\n" + string(realChangelog)
 
 	tests := []struct {
@@ -306,7 +307,7 @@ func TestCheckPR(t *testing.T) {
 			cfg: fixtureConfig{
 				env:           map[string]string{"BUILDKITE_PULL_REQUEST": "476"},
 				headChangelog: largeHead,
-				baseChangelog: string(realChangelog),
+				baseChangelog: largeBase,
 			},
 		},
 		{
