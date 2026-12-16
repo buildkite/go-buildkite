@@ -159,7 +159,7 @@ func TestClusterQueuesService_InsightsAPIError(t *testing.T) {
 }
 
 const queueInsightsCurrentJSON = `{
-  "resource":{"type":"queue","uuid":"queue-id"},
+  "resource":{"type":"queue","uuid":"queue-id","key":"linux-builders"},
   "current":{
     "agents":{"observed_at":null,"source_high_watermark_at":null,"values":{"connected":0,"busy":null,"idle":0,"paused":0,"draining":0},"limitations":{"snapshot_evidence_unavailable":true}},
     "jobs":{"observed_at":"2026-11-12T08:30:00.123456Z","source_high_watermark_at":"2026-11-12T08:29:59Z","values":{"pending":0,"blocked_on_dependency":1,"unblocked":0,"limiting":0,"limited":0,"platform_limiting":0,"platform_limited":0,"scheduled":3,"reserved":0,"assigned":0,"accepted":0,"running":0,"canceling":0,"timing_out":0},"computed":{"awaiting_execution":3,"in_progress":0},"limitations":{"population_coverage_unverified":true}}
@@ -172,7 +172,7 @@ const queueInsightsCurrentJSON = `{
 
 // Series are shortened to keep the fixture readable; values follow the REST response contract.
 const queueInsightsAllJSON = `{
-  "resource":{"type":"queue","uuid":"queue-id"},
+  "resource":{"type":"queue","uuid":"queue-id","key":"linux-builders"},
   "current":{
     "agents":{"observed_at":null,"source_high_watermark_at":null,"values":{"connected":0},"limitations":{}},
     "jobs":{"observed_at":null,"source_high_watermark_at":null,"values":{"running":null},"computed":{"awaiting_execution":null,"in_progress":null},"limitations":{"source_unavailable":true}}
