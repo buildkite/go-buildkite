@@ -44,3 +44,13 @@ steps:
       - junit-annotate#v3.0.0:
           artifacts: junit-*.xml
       - mise#v1.1.6: ~
+
+  - label: ":memo: Validate release"
+    key: release_check
+    commands:
+      - go test ./.buildkite
+      - .buildkite/release-pr.sh check
+    secrets:
+      - MISE_GITHUB_TOKEN
+    plugins:
+      - mise#v1.1.6: ~
