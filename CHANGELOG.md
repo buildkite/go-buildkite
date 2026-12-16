@@ -1,3 +1,9 @@
+## [v5.40.0](https://github.com/buildkite/go-buildkite/compare/v5.39.0...v5.40.0) (2026-12-16)
+
+`ClusterQueueInsights.Resource.Key` lets you identify the queue without a separate API request. If the API omits the queue key, the field is an empty string.
+
+* Expose the queue key in Queue Insights responses [#474](https://github.com/buildkite/go-buildkite/pull/474) ([zero51](https://github.com/zero51))
+
 ## [v5.39.0](https://github.com/buildkite/go-buildkite/compare/v5.38.0...v5.39.0) (2026-12-14)
 
 This release adds support for managing Agent Trust Policies (currently in private preview) via the REST API. Trust policies allow your agents to register using OIDC tokens, rather than needing access to a long-lived cluster tokens.
