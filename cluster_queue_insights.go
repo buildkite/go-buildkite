@@ -31,6 +31,7 @@ type ClusterQueueInsightsOptions struct {
 // when interpreting values.
 type ClusterQueueInsights struct {
 	Resource struct {
+		Key  string `json:"key"`
 		Type string `json:"type"`
 		UUID string `json:"uuid"`
 	} `json:"resource"`
