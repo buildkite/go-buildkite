@@ -87,7 +87,7 @@ type retryableError struct {
 func (e *retryableError) Error() string { return e.err.Error() }
 func (e *retryableError) Unwrap() error { return e.err }
 
-func ExchangeOIDCToken(ctx context.Context, req OIDCTokenExchangeRequest) (*OAuthToken, error) {
+func ExchangeOIDCToken(ctx context.Context, req OIDCTokenExchangeRequest) (*OAuthToken, *Response, error) {
 	form := url.Values{
 		"grant_type":            {"client_credentials"},
 		"client_id":             {req.ClientID},
@@ -104,7 +104,7 @@ func ExchangeOIDCToken(ctx context.Context, req OIDCTokenExchangeRequest) (*OAut
 	endpoint := cmp.Or(req.Endpoint, DefaultOAuthEndpoint)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -112,29 +112,36 @@ func ExchangeOIDCToken(ctx context.Context, req OIDCTokenExchangeRequest) (*OAut
 
 	resp, err := cmp.Or(req.HTTPClient, defaultOAuthHTTPClient).Do(httpReq)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusTooManyRequests && resp.Header.Get("Retry-After") == "" {
+		if reset := resp.Header.Get("RateLimit-WorkloadIdentityTokenExchange-Reset"); reset != "" {
+			resp.Header.Set("Retry-After", reset)
+		}
+	}
+	response := newResponse(resp)
+
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, parseOAuthError(resp)
+		return nil, response, parseOAuthError(resp)
 	}
 
 	var tok OAuthToken
 	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, response, ctx.Err()
 		}
-		return nil, &retryableError{err: errors.New("could not decode OAuth token response")}
+		return nil, response, &retryableError{err: errors.New("could not decode OAuth token response")}
 	}
 	if tok.AccessToken == "" {
-		return nil, &retryableError{err: errors.New("OAuth token response contained an empty access_token")}
+		return nil, response, &retryableError{err: errors.New("OAuth token response contained an empty access_token")}
 	}
 	if tok.ExpiresIn <= 0 {
-		return nil, &retryableError{err: errors.New("OAuth token response contained an invalid expires_in")}
+		return nil, response, &retryableError{err: errors.New("OAuth token response contained an invalid expires_in")}
 	}
 
-	return &tok, nil
+	return &tok, response, nil
 }
 
 type OIDCTokenSource struct {
@@ -208,7 +215,7 @@ func (s *OIDCTokenSource) Token(ctx context.Context) (*OAuthToken, error) {
 			req.ClientAssertion = assertion
 			issuedAt = s.nowFunc()
 			var tok *OAuthToken
-			tok, err = ExchangeOIDCToken(ctx, req)
+			tok, _, err = ExchangeOIDCToken(ctx, req)
 			if err == nil {
 				return tok, nil
 			}
@@ -273,11 +280,7 @@ func parseOAuthError(resp *http.Response) *OAuthError {
 }
 
 func parseRetryAfter(resp *http.Response) *time.Duration {
-	header := resp.Header.Get("Retry-After")
-	if header == "" && resp.StatusCode == http.StatusTooManyRequests {
-		header = resp.Header.Get("RateLimit-WorkloadIdentityTokenExchange-Reset")
-	}
-	header = strings.TrimSpace(header)
+	header := strings.TrimSpace(resp.Header.Get("Retry-After"))
 	if header == "" {
 		return nil
 	}

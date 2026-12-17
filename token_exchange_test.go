@@ -81,7 +81,7 @@ func TestExchangeOIDCToken(t *testing.T) {
 		}))
 		defer server.Close()
 
-		got, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		got, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: wantAssertion,
 			Endpoint:        server.URL + "/oauth/token",
@@ -134,7 +134,7 @@ func TestExchangeOIDCToken(t *testing.T) {
 			}),
 		}
 
-		got, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		got, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: wantAssertion,
 			Scopes:          []string{"write_builds", "read_builds", "read_organizations"},
@@ -169,7 +169,7 @@ func TestExchangeOIDCToken(t *testing.T) {
 		}))
 		defer redirectServer.Close()
 
-		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: wantAssertion,
 			Endpoint:        redirectServer.URL + "/oauth/token",
@@ -197,7 +197,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer server.Close()
 
-		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        server.URL + "/oauth/token",
@@ -223,7 +223,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer htmlServer.Close()
 
-		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        htmlServer.URL + "/oauth/token",
@@ -243,7 +243,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer errorOnlyServer.Close()
 
-		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        errorOnlyServer.URL + "/oauth/token",
@@ -261,13 +261,16 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer messageOnlyServer.Close()
 
-		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, resp, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        messageOnlyServer.URL + "/oauth/token",
 		})
 		if !errors.As(err, &oauthErr) {
 			t.Fatalf("err = %T, want *OAuthError", err)
+		}
+		if resp == nil || resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "4" {
+			t.Errorf("response = %+v, want 429 with Retry-After 4", resp)
 		}
 		if oauthErr.Message != "You have exceeded your workload-identity-token-exchange API rate limit." {
 			t.Errorf("Message = %q", oauthErr.Message)
@@ -287,7 +290,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer zeroServer.Close()
 
-		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        zeroServer.URL + "/oauth/token",
@@ -303,7 +306,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer largeServer.Close()
 
-		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        largeServer.URL + "/oauth/token",
@@ -318,7 +321,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer pastDateServer.Close()
 
-		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        pastDateServer.URL + "/oauth/token",
@@ -333,7 +336,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer server500.Close()
 
-		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        server500.URL + "/oauth/token",
@@ -354,7 +357,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer malformedServer.Close()
 
-		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        malformedServer.URL + "/oauth/token",
@@ -370,7 +373,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer emptyTokenServer.Close()
 
-		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		if _, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        emptyTokenServer.URL + "/oauth/token",
@@ -385,7 +388,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer zeroExpiresServer.Close()
 
-		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		if _, _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        zeroExpiresServer.URL + "/oauth/token",
@@ -409,7 +412,7 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 			}),
 		}
 
-		_, err := ExchangeOIDCToken(ctx, OIDCTokenExchangeRequest{
+		_, _, err := ExchangeOIDCToken(ctx, OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			HTTPClient:      httpClient,
