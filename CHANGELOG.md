@@ -1,3 +1,9 @@
+## [v5.42.0](https://github.com/buildkite/go-buildkite/compare/v5.41.0...v5.42.0) (2026-12-17)
+
+`JobDiagnostics.ErrorItems()` decodes the error reports and log excerpt returned by `include=errors`. Callers can still access the raw JSON through `Errors.Items`.
+
+- Add typed access to Job Diagnostics error reports and log excerpts [#478](https://github.com/buildkite/go-buildkite/pull/478) ([zero51](https://github.com/zero51))
+
 ## [v5.41.0](https://github.com/buildkite/go-buildkite/compare/v5.40.0...v5.41.0) (2026-12-17)
 
 The Releases API interfaces are in preview. This release gives Releases deployables and their versions a type. `CreateDeployable` now requires `Type`, either `ReleaseDeployableTypeGeneric` or `ReleaseDeployableTypeOCIImage`, which cannot change later. `PublishVersion` now requires the deployable's `Type`, plus `Identifier` for `generic` or `Digest` for `oci_image`. Existing `ReleaseDeployableCreate{Name: ...}` and `ReleaseVersionPublish{Tag: ...}` literals still compile but leave these required fields empty. Callers that use the preview API need updates.
