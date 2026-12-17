@@ -8,10 +8,11 @@ import (
 
 // JobDiagnosticsOptions specifies optional evidence and guidance for a job.
 type JobDiagnosticsOptions struct {
-	// Include is a comma-separated list of "auto", "dependencies", "events",
+	// Include is a comma-separated list of "auto", "dependencies", "errors", "events",
 	// "insights", and "guidance". Omit it to leave optional reads and guidance off.
 	// "auto" lets the server select evidence based on the job and availability.
 	// Explicit evidence includes can be combined with "auto".
+	// "errors" requires read_build_logs and must be requested explicitly.
 	// "guidance" adds findings based on the returned evidence without requesting more.
 	Include string `url:"include,omitempty"`
 }
@@ -276,10 +277,49 @@ type JobDiagnosticsRetryRule struct {
 	Limit        *int            `json:"limit"`
 }
 
-// JobDiagnosticsUnsupported reserves payloads whose schemas are not defined yet.
+// JobDiagnosticsUnsupported preserves raw items, including fields unknown to the client.
 type JobDiagnosticsUnsupported struct {
 	Items       json.RawMessage `json:"items"`
 	Limitations map[string]bool `json:"limitations"`
+}
+
+// ErrorItems decodes the reports requested with include=errors. A nil slice
+// means evidence was unavailable or not requested; see Errors.Limitations.
+// An empty slice means the server found no reports.
+func (d *JobDiagnostics) ErrorItems() ([]JobDiagnosticsErrorItem, error) {
+	if d.Errors.Items == nil {
+		return nil, nil
+	}
+	var items []JobDiagnosticsErrorItem
+	if err := json.Unmarshal(d.Errors.Items, &items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// JobDiagnosticsErrorItem pairs a report with an optional log excerpt.
+// Only the last report carries the excerpt.
+type JobDiagnosticsErrorItem struct {
+	Record JobDiagnosticsErrorRecord `json:"record"`
+	Log    *JobDiagnosticsErrorLog   `json:"log"`
+}
+
+// JobDiagnosticsErrorRecord is an OSC 7501 status reported by a program or agent.
+type JobDiagnosticsErrorRecord struct {
+	ID      string  `json:"id"`
+	State   string  `json:"state"`
+	App     *string `json:"app"`
+	Kind    *string `json:"kind,omitempty"`
+	Message *string `json:"message,omitempty"`
+}
+
+// JobDiagnosticsErrorLog contains up to 4 KiB of plain text. The byte offsets
+// refer to the raw log window before rendering and truncation.
+type JobDiagnosticsErrorLog struct {
+	StartByte int64  `json:"start_byte"`
+	EndByte   int64  `json:"end_byte"`
+	Start     string `json:"start"`
+	Content   string `json:"content"`
 }
 
 // JobDiagnosticsQueueInsights reuses queue metrics with a nullable current
