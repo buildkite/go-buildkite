@@ -463,6 +463,28 @@ func TestReleasesService_PublishGenericVersion(t *testing.T) {
 	}
 }
 
+func TestReleasesService_PublishYankedVersion(t *testing.T) {
+	t.Parallel()
+	const versionJSON = `{"id":"version-id","type":"generic","identifier":"abc","tag":"1.4.2","source_url":null,"source_build":null,"pull_requests":[],"created_by":null,"url":"https://api.example/version","id_url":"https://api.example/version-id","created_at":"2026-09-20T01:02:03Z","yanked":true,"yanked_at":"2026-09-20T01:02:03Z","yank_reason":null,"warnings":[{"code":"version_yanked","message":"Version is yanked"}]}`
+	identifier, tag := "abc", "1.4.2"
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+	server.HandleFunc("/v2/organizations/acme/deployables/chart/versions", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, versionJSON)
+	})
+	got, _, err := client.Releases.PublishVersion(context.Background(), "acme", ReleaseDeployableRef{Name: "chart"},
+		ReleaseVersionPublish{Type: ReleaseDeployableTypeGeneric, Identifier: identifier, Tag: tag})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertReleaseResponse(t, got, ReleaseDeployableVersion{
+		ID: "version-id", Type: ReleaseDeployableTypeGeneric, Identifier: &identifier, Tag: &tag, PullRequests: []ReleasePullRequest{},
+		URL: "https://api.example/version", IDURL: "https://api.example/version-id", CreatedAt: releaseCreatedAt,
+		Yanked: true, YankedAt: releaseCreatedAt,
+		Warnings: []ReleasePublishWarning{{Code: ReleasePublishWarningVersionYanked, Message: "Version is yanked"}},
+	}, versionJSON)
+}
+
 func TestReleasesService_YankVersion(t *testing.T) {
 	t.Parallel()
 	server, client, teardown := newMockServerAndClient(t)

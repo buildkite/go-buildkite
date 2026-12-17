@@ -238,6 +238,17 @@ type ReleaseDeployableVersion struct {
 	Yanked       bool                 `json:"yanked"`
 	YankedAt     *Timestamp           `json:"yanked_at"`
 	YankReason   *string              `json:"yank_reason"`
+	// Warnings is only set by PublishVersion, when the publish was recorded despite a problem.
+	Warnings []ReleasePublishWarning `json:"warnings,omitempty"`
+}
+
+// ReleasePublishWarningVersionYanked means the published Version is yanked.
+const ReleasePublishWarningVersionYanked = "version_yanked"
+
+// ReleasePublishWarning is a problem that didn't stop a publish from being recorded.
+type ReleasePublishWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // MarshalJSON matches the API: generic versions always include identifier, null
@@ -432,6 +443,7 @@ func (s *ReleasesService) CreateDeployable(ctx context.Context, org string, inpu
 // with the input's Identifier or Digest and Tag, it returns that Version unchanged
 // (HTTP 200), so a failed publish can be retried. Each accepted publish records its own
 // provenance. The same Identifier or Digest with a different Tag fails (HTTP 409).
+// Publishing a yanked Version again succeeds, with a warning in the result's Warnings.
 // It does not upload content.
 func (s *ReleasesService) PublishVersion(ctx context.Context, org string, deployable ReleaseDeployableRef, input ReleaseVersionPublish) (ReleaseDeployableVersion, *Response, error) {
 	path, err := deployable.path()
