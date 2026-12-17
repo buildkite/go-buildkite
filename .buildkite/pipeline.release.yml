@@ -1,0 +1,20 @@
+image: "buildkite/hosted-agent-base-images:ubuntu-jammy"
+
+agents:
+  queue: hosted
+
+cache: ".buildkite/cache-volume"
+
+steps:
+  - group: ":rocket: Publish release"
+    if: build.branch == "main" && build.source == "webhook" && build.source_event == "push" && build.pull_request.id == null && build.tag == null
+    steps:
+      - label: ":github: Publish release"
+        key: release
+        command: .buildkite/release-pr.sh publish
+        concurrency: 1
+        concurrency_group: go-buildkite/release
+        secrets:
+          - MISE_GITHUB_TOKEN
+        plugins:
+          - mise#v1.1.6: ~
