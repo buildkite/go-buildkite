@@ -1,4 +1,8 @@
-# [v5.41.0](https://github.com/buildkite/go-buildkite/compare/v5.40.0...v5.41.0) (2026-12-17)
+## [v5.41.0](https://github.com/buildkite/go-buildkite/compare/v5.40.0...v5.41.0) (2026-12-17)
+
+The Releases API interfaces are in preview. This release gives Releases deployables and their versions a type. `CreateDeployable` now requires `Type`, either `ReleaseDeployableTypeGeneric` or `ReleaseDeployableTypeOCIImage`, which cannot change later. `PublishVersion` now requires the deployable's `Type`, plus `Identifier` for `generic` or `Digest` for `oci_image`. Existing `ReleaseDeployableCreate{Name: ...}` and `ReleaseVersionPublish{Tag: ...}` literals still compile but leave these required fields empty. Callers that use the preview API need updates.
+
+Publishing the same `Identifier` or `Digest` with the same `Tag` now returns the existing Version instead of creating another. Publishing it with a different `Tag` fails with a 409.
 
 - Type Releases deployables and their versions [#473](https://github.com/buildkite/go-buildkite/pull/473) ([JakeGinnivan](https://github.com/JakeGinnivan))
 
