@@ -8,12 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/buildkite/roko"
@@ -23,6 +22,13 @@ const (
 	DefaultOAuthEndpoint   = "https://buildkite.com/oauth/token"
 	maxOAuthErrorBodyBytes = 2048
 )
+
+var defaultOAuthHTTPClient = &http.Client{
+	Timeout: 60 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
 
 type OAuthToken struct {
 	AccessToken string `json:"access_token"`
@@ -74,55 +80,28 @@ func IsTokenRefused(err error) bool {
 	}
 }
 
-type nonRetryableError struct {
+type retryableError struct {
 	err error
 }
 
-func (e *nonRetryableError) Error() string { return e.err.Error() }
-func (e *nonRetryableError) Unwrap() error { return e.err }
-
-func NonRetryableError(err error) error {
-	if err == nil {
-		return nil
-	}
-	return &nonRetryableError{err: err}
-}
+func (e *retryableError) Error() string { return e.err.Error() }
+func (e *retryableError) Unwrap() error { return e.err }
 
 func ExchangeOIDCToken(ctx context.Context, req OIDCTokenExchangeRequest) (*OAuthToken, error) {
-	if req.ClientID == "" {
-		return nil, errors.New("client_id must not be empty")
-	}
-	if req.ClientAssertion == "" {
-		return nil, errors.New("client_assertion must not be empty")
-	}
-	if req.ExpiresIn < 0 {
-		return nil, fmt.Errorf("expires_in %d must not be negative", req.ExpiresIn)
-	}
-
-	endpoint := cmp.Or(req.Endpoint, DefaultOAuthEndpoint)
-	if err := validateOAuthEndpoint(endpoint); err != nil {
-		return nil, err
-	}
-
 	form := url.Values{
 		"grant_type":            {"client_credentials"},
 		"client_id":             {req.ClientID},
 		"client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
 		"client_assertion":      {req.ClientAssertion},
 	}
-	var scopes []string
-	for _, s := range req.Scopes {
-		if s = strings.TrimSpace(s); s != "" {
-			scopes = append(scopes, s)
-		}
-	}
-	if len(scopes) > 0 {
-		form.Set("scope", strings.Join(scopes, " "))
+	if scope := strings.Join(req.Scopes, " "); scope != "" {
+		form.Set("scope", scope)
 	}
 	if req.ExpiresIn > 0 {
 		form.Set("expires_in", strconv.Itoa(req.ExpiresIn))
 	}
 
+	endpoint := cmp.Or(req.Endpoint, DefaultOAuthEndpoint)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
@@ -131,77 +110,73 @@ func ExchangeOIDCToken(ctx context.Context, req OIDCTokenExchangeRequest) (*OAut
 	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	httpReq.Header.Set("User-Agent", cmp.Or(req.UserAgent, DefaultUserAgent))
 
-	resp, err := cmp.Or(req.HTTPClient, http.DefaultClient).Do(httpReq)
+	resp, err := cmp.Or(req.HTTPClient, defaultOAuthHTTPClient).Do(httpReq)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 8<<10))
-		_ = resp.Body.Close()
-	}()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, parseOAuthError(resp)
 	}
 
 	var tok OAuthToken
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&tok); err != nil {
-		return nil, errors.New("could not decode OAuth token response")
+	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
+		return nil, &retryableError{err: errors.New("could not decode OAuth token response")}
 	}
 	if tok.AccessToken == "" {
-		return nil, errors.New("OAuth token response contained an empty access_token")
+		return nil, &retryableError{err: errors.New("OAuth token response contained an empty access_token")}
+	}
+	if tok.ExpiresIn <= 0 {
+		return nil, &retryableError{err: errors.New("OAuth token response contained an invalid expires_in")}
 	}
 
 	return &tok, nil
 }
 
-type OIDCTokenSourceConfig struct {
-	ClientID      string
-	OIDCTokenFunc func(context.Context) (string, error)
-	Scopes        []string
-	ExpiresIn     int
-	Endpoint      string
-	HTTPClient    *http.Client
-	UserAgent     string
-}
-
 type OIDCTokenSource struct {
-	cfg       OIDCTokenSourceConfig
-	mu        sync.Mutex
-	cached    *OAuthToken
-	renewAt   time.Time
-	nowFunc   func() time.Time
-	sleepFunc func(time.Duration)
+	req           OIDCTokenExchangeRequest
+	oidcTokenFunc func(context.Context) (string, error)
+	sem           chan struct{}
+	cached        *OAuthToken
+	renewAt       time.Time
+	nowFunc       func() time.Time
+	sleepFunc     func(time.Duration)
 }
 
-func NewOIDCTokenSource(cfg OIDCTokenSourceConfig) (*OIDCTokenSource, error) {
-	if cfg.ClientID == "" {
+func NewOIDCTokenSource(req OIDCTokenExchangeRequest, oidcTokenFunc func(context.Context) (string, error)) (*OIDCTokenSource, error) {
+	if req.ClientID == "" {
 		return nil, errors.New("client_id must not be empty")
 	}
-	if cfg.OIDCTokenFunc == nil {
+	if oidcTokenFunc == nil {
 		return nil, errors.New("OIDC token function must not be nil")
 	}
-	if cfg.ExpiresIn < 0 {
-		return nil, fmt.Errorf("expires_in %d must not be negative", cfg.ExpiresIn)
+	if req.ExpiresIn < 0 {
+		return nil, fmt.Errorf("expires_in %d must not be negative", req.ExpiresIn)
 	}
-	cfg.Endpoint = cmp.Or(cfg.Endpoint, DefaultOAuthEndpoint)
-	if err := validateOAuthEndpoint(cfg.Endpoint); err != nil {
-		return nil, err
+	req.Endpoint = cmp.Or(req.Endpoint, DefaultOAuthEndpoint)
+	u, err := url.Parse(req.Endpoint)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Fragment != "" {
+		return nil, fmt.Errorf("invalid OAuth endpoint %q: must be an http or https URL", req.Endpoint)
 	}
-	cfg.Scopes = slices.Clone(cfg.Scopes)
 
 	return &OIDCTokenSource{
-		cfg:     cfg,
-		nowFunc: time.Now,
+		req:           req,
+		oidcTokenFunc: oidcTokenFunc,
+		sem:           make(chan struct{}, 1),
+		nowFunc:       time.Now,
 	}, nil
 }
 
 func (s *OIDCTokenSource) Token(ctx context.Context) (*OAuthToken, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 
 	if s.cached != nil && s.nowFunc().Before(s.renewAt) {
@@ -220,28 +195,32 @@ func (s *OIDCTokenSource) Token(ctx context.Context) (*OAuthToken, error) {
 	retrier := roko.NewRetrier(retrierOpts...)
 
 	var (
-		exchanged *OAuthToken
-		issuedAt  time.Time
-		lastErr   error
+		issuedAt time.Time
+		lastErr  error
 	)
-	err := retrier.DoWithContext(ctx, func(rt *roko.Retrier) error {
-		tok, mintedAt, err := s.exchange(ctx)
+	exchanged, err := roko.DoFunc(ctx, retrier, func(rt *roko.Retrier) (*OAuthToken, error) {
+		assertion, err := s.oidcTokenFunc(ctx)
 		if err == nil {
-			exchanged = tok
-			issuedAt = mintedAt
-			return nil
+			req := s.req
+			req.ClientAssertion = assertion
+			issuedAt = s.nowFunc()
+			var tok *OAuthToken
+			tok, err = ExchangeOIDCToken(ctx, req)
+			if err == nil {
+				return tok, nil
+			}
 		}
 
 		lastErr = err
-		if !isRetryableTokenError(err) {
+		if ctx.Err() != nil || !isRetryable(err) {
 			rt.Break()
-			return err
+			return nil, err
 		}
 		var oauthErr *OAuthError
 		if errors.As(err, &oauthErr) && oauthErr.RetryAfter != nil {
 			rt.SetNextInterval(*oauthErr.RetryAfter)
 		}
-		return err
+		return nil, err
 	})
 	if err != nil {
 		if lastErr != nil && !errors.Is(lastErr, err) {
@@ -250,52 +229,15 @@ func (s *OIDCTokenSource) Token(ctx context.Context) (*OAuthToken, error) {
 		return nil, err
 	}
 
+	ttl := time.Duration(exchanged.ExpiresIn) * time.Second
 	s.cached = exchanged
-	s.renewAt = issuedAt.Add(time.Duration(exchanged.ExpiresIn)*time.Second - 15*time.Second)
+	s.renewAt = issuedAt.Add(ttl - min(time.Minute, ttl/2))
 
 	tok := *s.cached
 	return &tok, nil
 }
 
-func (s *OIDCTokenSource) exchange(ctx context.Context) (*OAuthToken, time.Time, error) {
-	assertion, err := s.cfg.OIDCTokenFunc(ctx)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	if assertion == "" {
-		return nil, time.Time{}, NonRetryableError(errors.New("OIDC token must not be empty"))
-	}
-
-	issuedAt := s.nowFunc()
-	tok, err := ExchangeOIDCToken(ctx, OIDCTokenExchangeRequest{
-		ClientID:        s.cfg.ClientID,
-		ClientAssertion: assertion,
-		Scopes:          s.cfg.Scopes,
-		ExpiresIn:       s.cfg.ExpiresIn,
-		Endpoint:        s.cfg.Endpoint,
-		HTTPClient:      s.cfg.HTTPClient,
-		UserAgent:       s.cfg.UserAgent,
-	})
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	return tok, issuedAt, nil
-}
-
-func validateOAuthEndpoint(endpoint string) error {
-	u, err := url.Parse(endpoint)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return fmt.Errorf("invalid OAuth endpoint %q: must be an http or https URL", endpoint)
-	}
-	return nil
-}
-
 func parseOAuthError(resp *http.Response) *OAuthError {
-	retryAfter := parseRetryAfter(cmp.Or(
-		resp.Header.Get("Retry-After"),
-		resp.Header.Get("RateLimit-WorkloadIdentityTokenExchange-Reset"),
-	))
-
 	var message string
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxOAuthErrorBodyBytes+1))
 	if err == nil && len(data) > 0 && len(data) <= maxOAuthErrorBodyBytes {
@@ -306,9 +248,6 @@ func parseOAuthError(resp *http.Response) *OAuthError {
 		}
 		if json.Unmarshal(data, &errBody) == nil {
 			message = cmp.Or(errBody.ErrorDescription, errBody.Error, errBody.Message)
-			if len(message) > 512 {
-				message = strings.ToValidUTF8(message[:512], "") + "…"
-			}
 		}
 	}
 
@@ -326,40 +265,49 @@ func parseOAuthError(resp *http.Response) *OAuthError {
 		URL:        reqURL,
 		StatusCode: resp.StatusCode,
 		Message:    message,
-		RetryAfter: retryAfter,
+		RetryAfter: parseRetryAfter(resp),
 	}
 }
 
-func parseRetryAfter(header string) *time.Duration {
+func parseRetryAfter(resp *http.Response) *time.Duration {
+	header := resp.Header.Get("Retry-After")
+	if header == "" && resp.StatusCode == http.StatusTooManyRequests {
+		header = resp.Header.Get("RateLimit-WorkloadIdentityTokenExchange-Reset")
+	}
 	header = strings.TrimSpace(header)
 	if header == "" {
 		return nil
 	}
 	if seconds, err := strconv.ParseUint(header, 10, 32); err == nil {
-		d := time.Duration(seconds) * time.Second
+		d := min(max(time.Duration(seconds)*time.Second, time.Second), 2*time.Minute)
 		return &d
 	}
 	if date, err := http.ParseTime(header); err == nil {
-		d := max(time.Until(date), 0)
+		d := min(max(time.Until(date), time.Second), 2*time.Minute)
 		return &d
 	}
 	return nil
 }
 
-func isRetryableTokenError(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return false
-	}
-	var nonRetryable *nonRetryableError
-	if errors.As(err, &nonRetryable) {
-		return false
-	}
+func isRetryable(err error) bool {
 	var certErr *tls.CertificateVerificationError
 	if errors.As(err, &certErr) {
 		return false
 	}
-	if IsTokenRefused(err) {
-		return false
+	var r *retryableError
+	if errors.As(err, &r) {
+		return true
 	}
-	return true
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var oauthErr *OAuthError
+	if errors.As(err, &oauthErr) {
+		return oauthErr.StatusCode >= 400 && !IsTokenRefused(err)
+	}
+	return false
 }

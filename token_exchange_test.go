@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,12 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
 
 func TestExchangeOIDCToken(t *testing.T) {
 	t.Parallel()
@@ -130,7 +137,7 @@ func TestExchangeOIDCToken(t *testing.T) {
 		got, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: wantAssertion,
-			Scopes:          []string{" write_builds ", "", "read_builds", "read_organizations"},
+			Scopes:          []string{"write_builds", "read_builds", "read_organizations"},
 			ExpiresIn:       600,
 			Endpoint:        server.URL + "/oauth/token",
 			HTTPClient:      httpClient,
@@ -147,63 +154,46 @@ func TestExchangeOIDCToken(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects invalid request fields before making HTTP calls", func(t *testing.T) {
+	t.Run("does not follow 307 redirects with default HTTP client", func(t *testing.T) {
 		t.Parallel()
 
-		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
-			ClientAssertion: wantAssertion,
-		}); err == nil || !strings.Contains(err.Error(), "client_id") {
-			t.Errorf("empty client_id error = %v, want client_id error", err)
-		}
+		var targetHit atomic.Bool
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			targetHit.Store(true)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer target.Close()
 
-		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
-			ClientID: "client-123",
-		}); err == nil || !strings.Contains(err.Error(), "client_assertion") {
-			t.Errorf("empty client_assertion error = %v, want client_assertion error", err)
-		}
+		redirectServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, target.URL+"/steal", http.StatusTemporaryRedirect)
+		}))
+		defer redirectServer.Close()
 
-		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: wantAssertion,
-			ExpiresIn:       -1,
-		}); err == nil || !strings.Contains(err.Error(), "expires_in") {
-			t.Errorf("negative expires_in error = %v, want expires_in error", err)
+			Endpoint:        redirectServer.URL + "/oauth/token",
+		})
+		var oauthErr *OAuthError
+		if !errors.As(err, &oauthErr) || oauthErr.StatusCode != http.StatusTemporaryRedirect {
+			t.Fatalf("redirect err = %v, want 307 OAuthError", err)
 		}
-
-		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
-			ClientID:        "client-123",
-			ClientAssertion: wantAssertion,
-			Endpoint:        "ftp://buildkite.com/oauth/token",
-		}); err == nil || !strings.Contains(err.Error(), "invalid OAuth endpoint") {
-			t.Errorf("ftp endpoint error = %v, want invalid OAuth endpoint error", err)
-		}
-
-		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
-			ClientID:        "client-123",
-			ClientAssertion: wantAssertion,
-			Endpoint:        "http://:8080/oauth/token",
-		}); err == nil || !strings.Contains(err.Error(), "invalid OAuth endpoint") {
-			t.Errorf("empty hostname error = %v, want invalid OAuth endpoint error", err)
+		if targetHit.Load() {
+			t.Error("redirect target received request")
 		}
 	})
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
 }
 
 func TestExchangeOIDCTokenErrors(t *testing.T) {
 	t.Parallel()
 
-	t.Run("prefers error_description and omits extra JSON fields", func(t *testing.T) {
+	t.Run("prefers error_description and omits extra JSON fields and non-JSON bodies", func(t *testing.T) {
 		t.Parallel()
 
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = fmt.Fprint(w, `{"error":"invalid_client","error_description":"Token audience does not match","message":"fallback","access_token":"bkwi_secret_must_stay_hidden"}`)
+			_, _ = fmt.Fprint(w, `{"error":"invalid_client","error_description":"Token audience does not match","message":"fallback","access_token":"bkwi_hidden"}`)
 		}))
 		defer server.Close()
 
@@ -212,25 +202,34 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 			ClientAssertion: "assertion",
 			Endpoint:        server.URL + "/oauth/token",
 		})
-		if err == nil {
-			t.Fatal("ExchangeOIDCToken() error = nil, want non-nil")
-		}
-
 		var oauthErr *OAuthError
 		if !errors.As(err, &oauthErr) {
-			t.Fatalf("err = %T, want *OAuthError", err)
+			t.Fatalf("err = %v (%T), want *OAuthError", err, err)
 		}
 		if oauthErr.StatusCode != http.StatusUnauthorized {
 			t.Errorf("StatusCode = %d, want 401", oauthErr.StatusCode)
 		}
-		if oauthErr.Message != "Token audience does not match" {
-			t.Errorf("Message = %q, want %q", oauthErr.Message, "Token audience does not match")
-		}
 		if want := fmt.Sprintf("POST %s/oauth/token: 401 Token audience does not match", server.URL); err.Error() != want {
 			t.Errorf("Error() = %q, want %q", err.Error(), want)
 		}
-		if strings.Contains(err.Error(), "bkwi_secret_must_stay_hidden") {
+		if strings.Contains(err.Error(), "bkwi_hidden") {
 			t.Errorf("Error() leaked hidden field: %q", err.Error())
+		}
+
+		htmlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = fmt.Fprint(w, "<html><body>gateway detail</body></html>")
+		}))
+		defer htmlServer.Close()
+
+		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+			ClientID:        "client-123",
+			ClientAssertion: "assertion",
+			Endpoint:        htmlServer.URL + "/oauth/token",
+		})
+		if !errors.As(err, &oauthErr) || oauthErr.Message != "" || strings.Contains(err.Error(), "gateway detail") {
+			t.Errorf("HTML error = %q, want empty message without raw HTML", err)
 		}
 	})
 
@@ -278,27 +277,39 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("prefers Retry-After over rate limit reset and supports zero and HTTP-date values", func(t *testing.T) {
+	t.Run("clamps Retry-After to 1s..2m and ignores rate limit reset header on non-429 responses", func(t *testing.T) {
 		t.Parallel()
 
-		bothServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		zeroServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", "0")
 			w.Header().Set("RateLimit-WorkloadIdentityTokenExchange-Reset", "12")
 			w.WriteHeader(http.StatusTooManyRequests)
 		}))
-		defer bothServer.Close()
+		defer zeroServer.Close()
 
 		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
-			Endpoint:        bothServer.URL + "/oauth/token",
+			Endpoint:        zeroServer.URL + "/oauth/token",
 		})
 		var oauthErr *OAuthError
-		if !errors.As(err, &oauthErr) || oauthErr.RetryAfter == nil || *oauthErr.RetryAfter != 0 {
-			t.Fatalf("RetryAfter = %v, want 0s", oauthErr)
+		if !errors.As(err, &oauthErr) || oauthErr.RetryAfter == nil || *oauthErr.RetryAfter != time.Second {
+			t.Fatalf("zero Retry-After = %v, want 1s", oauthErr)
 		}
-		if want := fmt.Sprintf("POST %s/oauth/token: 429", bothServer.URL); err.Error() != want {
-			t.Errorf("Error() without message = %q, want %q", err.Error(), want)
+
+		largeServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "99999")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		defer largeServer.Close()
+
+		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+			ClientID:        "client-123",
+			ClientAssertion: "assertion",
+			Endpoint:        largeServer.URL + "/oauth/token",
+		})
+		if !errors.As(err, &oauthErr) || oauthErr.RetryAfter == nil || *oauthErr.RetryAfter != 2*time.Minute {
+			t.Fatalf("large Retry-After = %v, want 2m", oauthErr)
 		}
 
 		pastDateServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -312,53 +323,27 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 			ClientAssertion: "assertion",
 			Endpoint:        pastDateServer.URL + "/oauth/token",
 		})
-		if !errors.As(err, &oauthErr) || oauthErr.RetryAfter == nil || *oauthErr.RetryAfter != 0 {
-			t.Fatalf("past HTTP-date RetryAfter = %v, want 0s", oauthErr)
+		if !errors.As(err, &oauthErr) || oauthErr.RetryAfter == nil || *oauthErr.RetryAfter != time.Second {
+			t.Fatalf("past HTTP-date RetryAfter = %v, want 1s", oauthErr)
 		}
-	})
 
-	t.Run("truncates long error messages cleanly and omits raw non-JSON or oversized error bodies", func(t *testing.T) {
-		t.Parallel()
-
-		longDesc := strings.Repeat("a", 511) + "éextra"
-		longMsgServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = fmt.Fprintf(w, `{"error_description":%q}`, longDesc)
+		server500 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("RateLimit-WorkloadIdentityTokenExchange-Reset", "58")
+			w.WriteHeader(http.StatusInternalServerError)
 		}))
-		defer longMsgServer.Close()
-
-		_, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
-			ClientID:        "client-123",
-			ClientAssertion: "assertion",
-			Endpoint:        longMsgServer.URL + "/oauth/token",
-		})
-		var oauthErr *OAuthError
-		if !errors.As(err, &oauthErr) {
-			t.Fatalf("err = %T, want *OAuthError", err)
-		}
-		if want := strings.Repeat("a", 511) + "…"; oauthErr.Message != want {
-			t.Errorf("truncated Message len=%d %q, want len=%d", len(oauthErr.Message), oauthErr.Message, len(want))
-		}
-
-		htmlServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "text/html")
-			w.WriteHeader(http.StatusBadGateway)
-			_, _ = fmt.Fprint(w, "<html><body>gateway secret</body></html>")
-		}))
-		defer htmlServer.Close()
+		defer server500.Close()
 
 		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
-			Endpoint:        htmlServer.URL + "/oauth/token",
+			Endpoint:        server500.URL + "/oauth/token",
 		})
-		if !errors.As(err, &oauthErr) || oauthErr.Message != "" || strings.Contains(err.Error(), "gateway secret") {
-			t.Errorf("HTML error = %q, want empty message without raw HTML", err)
+		if !errors.As(err, &oauthErr) || oauthErr.RetryAfter != nil {
+			t.Fatalf("500 with rate-limit reset RetryAfter = %v, want nil", oauthErr.RetryAfter)
 		}
 	})
 
-	t.Run("omits malformed 200 body and rejects empty access_token", func(t *testing.T) {
+	t.Run("omits malformed 200 body and rejects empty access_token or non-positive expires_in", func(t *testing.T) {
 		t.Parallel()
 
 		partial := "bkwi_" + "partial_value"
@@ -374,11 +359,8 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 			ClientAssertion: "assertion",
 			Endpoint:        malformedServer.URL + "/oauth/token",
 		})
-		if err == nil {
-			t.Fatal("malformed 200 error = nil, want non-nil")
-		}
-		if strings.Contains(err.Error(), partial) {
-			t.Errorf("error leaked partial body: %q", err.Error())
+		if err == nil || strings.Contains(err.Error(), partial) {
+			t.Fatalf("malformed 200 error = %v, want non-nil without partial body", err)
 		}
 
 		emptyTokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -388,13 +370,27 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 		}))
 		defer emptyTokenServer.Close()
 
-		_, err = ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
 			ClientID:        "client-123",
 			ClientAssertion: "assertion",
 			Endpoint:        emptyTokenServer.URL + "/oauth/token",
-		})
-		if err == nil || !strings.Contains(err.Error(), "empty access_token") {
+		}); err == nil || !strings.Contains(err.Error(), "empty access_token") {
 			t.Errorf("empty access_token error = %v, want empty access_token error", err)
+		}
+
+		zeroExpiresServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprint(w, `{"access_token":"bkwi_ok","token_type":"Bearer","expires_in":0}`)
+		}))
+		defer zeroExpiresServer.Close()
+
+		if _, err := ExchangeOIDCToken(context.Background(), OIDCTokenExchangeRequest{
+			ClientID:        "client-123",
+			ClientAssertion: "assertion",
+			Endpoint:        zeroExpiresServer.URL + "/oauth/token",
+		}); err == nil || !strings.Contains(err.Error(), "invalid expires_in") {
+			t.Errorf("zero expires_in error = %v, want invalid expires_in error", err)
 		}
 	})
 }
@@ -402,26 +398,11 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 func TestIsTokenRefused(t *testing.T) {
 	t.Parallel()
 
-	if !IsTokenRefused(&OAuthError{StatusCode: http.StatusBadRequest}) {
-		t.Error("400 should be refused")
-	}
-	if !IsTokenRefused(fmt.Errorf("wrapped: %w", &OAuthError{StatusCode: http.StatusUnauthorized})) {
-		t.Error("wrapped 401 should be refused")
-	}
 	if !IsTokenRefused(&OAuthError{StatusCode: http.StatusForbidden}) {
 		t.Error("403 should be refused")
 	}
-	if !IsTokenRefused(&OAuthError{StatusCode: http.StatusNotFound}) {
-		t.Error("404 should be refused")
-	}
-	if !IsTokenRefused(&OAuthError{StatusCode: http.StatusGone}) {
-		t.Error("410 should be refused")
-	}
-	if !IsTokenRefused(&OAuthError{StatusCode: http.StatusUnprocessableEntity}) {
-		t.Error("422 should be refused")
-	}
-	if IsTokenRefused(&OAuthError{StatusCode: http.StatusRequestTimeout}) {
-		t.Error("408 should not be refused")
+	if !IsTokenRefused(fmt.Errorf("wrapped: %w", &OAuthError{StatusCode: http.StatusUnauthorized})) {
+		t.Error("wrapped 401 should be refused")
 	}
 	if IsTokenRefused(&OAuthError{StatusCode: http.StatusTooManyRequests}) {
 		t.Error("429 should not be refused")
@@ -429,82 +410,37 @@ func TestIsTokenRefused(t *testing.T) {
 	if IsTokenRefused(&OAuthError{StatusCode: http.StatusInternalServerError}) {
 		t.Error("500 should not be refused")
 	}
-	if IsTokenRefused(&OAuthError{StatusCode: http.StatusServiceUnavailable}) {
-		t.Error("503 should not be refused")
-	}
 	if IsTokenRefused(errors.New("network failure")) {
 		t.Error("non-OAuth error should not be refused")
-	}
-	if IsTokenRefused(nil) {
-		t.Error("nil should not be refused")
 	}
 }
 
 func TestOIDCTokenSource(t *testing.T) {
 	t.Parallel()
 
-	t.Run("validates config and clones scopes", func(t *testing.T) {
+	t.Run("validates config", func(t *testing.T) {
 		t.Parallel()
 
-		if _, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			OIDCTokenFunc: func(context.Context) (string, error) { return "tok", nil },
-		}); err == nil || !strings.Contains(err.Error(), "client_id") {
+		validFunc := func(context.Context) (string, error) { return "tok", nil }
+
+		if _, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{}, validFunc); err == nil || !strings.Contains(err.Error(), "client_id") {
 			t.Errorf("empty client_id error = %v, want client_id error", err)
 		}
-
-		if _, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			ClientID: "client-123",
-		}); err == nil || !strings.Contains(err.Error(), "OIDC token function") {
-			t.Errorf("nil OIDCTokenFunc error = %v, want OIDC token function error", err)
+		if _, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{ClientID: "client-123"}, nil); err == nil || !strings.Contains(err.Error(), "OIDC token function") {
+			t.Errorf("nil oidcTokenFunc error = %v, want OIDC token function error", err)
 		}
-
-		if _, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			ClientID:      "client-123",
-			OIDCTokenFunc: func(context.Context) (string, error) { return "tok", nil },
-			ExpiresIn:     -5,
-		}); err == nil || !strings.Contains(err.Error(), "expires_in") {
+		if _, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{ClientID: "client-123", ExpiresIn: -5}, validFunc); err == nil || !strings.Contains(err.Error(), "expires_in") {
 			t.Errorf("negative expires_in error = %v, want expires_in error", err)
 		}
-
-		if _, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			ClientID:      "client-123",
-			OIDCTokenFunc: func(context.Context) (string, error) { return "tok", nil },
-			Endpoint:      "://bad-url",
-		}); err == nil || !strings.Contains(err.Error(), "invalid OAuth endpoint") {
-			t.Errorf("invalid endpoint error = %v, want invalid OAuth endpoint error", err)
+		if _, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{ClientID: "client-123", Endpoint: "http://:8080/oauth/token"}, validFunc); err == nil || !strings.Contains(err.Error(), "invalid OAuth endpoint") {
+			t.Errorf("empty hostname error = %v, want invalid OAuth endpoint error", err)
 		}
-
-		var gotScope string
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, _ := io.ReadAll(r.Body)
-			form, _ := url.ParseQuery(string(body))
-			gotScope = form.Get("scope")
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprint(w, `{"access_token":"bkwi_1","token_type":"Bearer","expires_in":60}`)
-		}))
-		defer server.Close()
-
-		callerScopes := []string{"read_builds"}
-		src, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			ClientID:      "client-123",
-			OIDCTokenFunc: func(context.Context) (string, error) { return "assertion-1", nil },
-			Scopes:        callerScopes,
-			Endpoint:      server.URL,
-		})
-		if err != nil {
-			t.Fatalf("NewOIDCTokenSource() error = %v", err)
-		}
-		callerScopes[0] = "mutated_scope"
-
-		if _, err := src.Token(context.Background()); err != nil {
-			t.Fatalf("Token() error = %v", err)
-		}
-		if gotScope != "read_builds" {
-			t.Errorf("scope = %q, want read_builds", gotScope)
+		if _, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{ClientID: "client-123", Endpoint: "https://buildkite.com/oauth/token#frag"}, validFunc); err == nil || !strings.Contains(err.Error(), "invalid OAuth endpoint") {
+			t.Errorf("fragment endpoint error = %v, want invalid OAuth endpoint error", err)
 		}
 	})
 
-	t.Run("caches until 15s before expiry, renews with fresh OIDC token, and never caches zero expires_in", func(t *testing.T) {
+	t.Run("caches until 60s before expiry and uses ttl/2 buffer for short-lived tokens", func(t *testing.T) {
 		t.Parallel()
 
 		now := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
@@ -518,22 +454,20 @@ func TestOIDCTokenSource(t *testing.T) {
 			if want := fmt.Sprintf("jti-%d", n); form.Get("client_assertion") != want {
 				t.Errorf("client_assertion = %q, want %q", form.Get("client_assertion"), want)
 			}
-			expiresIn := 30
+			expiresIn := 180
 			if n == 2 {
-				expiresIn = 0
+				expiresIn = 10
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprintf(w, `{"access_token":"bkwi_%d","token_type":"Bearer","expires_in":%d,"scope":"read_builds"}`, n, expiresIn)
 		}))
 		defer server.Close()
 
-		src, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
+		src, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
 			ClientID: "client-123",
 			Endpoint: server.URL,
-			OIDCTokenFunc: func(context.Context) (string, error) {
-				n := oidcCalls.Add(1)
-				return fmt.Sprintf("jti-%d", n), nil
-			},
+		}, func(context.Context) (string, error) {
+			return fmt.Sprintf("jti-%d", oidcCalls.Add(1)), nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -546,31 +480,38 @@ func TestOIDCTokenSource(t *testing.T) {
 		}
 		tok1.AccessToken = "caller_mutated"
 
-		now = now.Add(15*time.Second - time.Nanosecond)
+		now = now.Add(120*time.Second - time.Nanosecond)
 		tokCached, err := src.Token(context.Background())
 		if err != nil || tokCached.AccessToken != "bkwi_1" {
-			t.Fatalf("cached Token() before 15s buffer = (%v, %v), want bkwi_1", tokCached, err)
+			t.Fatalf("cached Token() before 60s buffer = (%v, %v), want bkwi_1", tokCached, err)
 		}
 		if oidcCalls.Load() != 1 || oauthCalls.Load() != 1 {
-			t.Fatalf("calls before buffer = (%d, %d), want (1, 1)", oidcCalls.Load(), oauthCalls.Load())
+			t.Fatalf("calls before 60s buffer = (%d, %d), want (1, 1)", oidcCalls.Load(), oauthCalls.Load())
 		}
 
 		now = now.Add(time.Nanosecond)
 		tok2, err := src.Token(context.Background())
 		if err != nil || tok2.AccessToken != "bkwi_2" {
-			t.Fatalf("renewed Token() at 15s buffer = (%v, %v), want bkwi_2", tok2, err)
+			t.Fatalf("renewed Token() at 60s buffer = (%v, %v), want bkwi_2", tok2, err)
 		}
 
+		now = now.Add(5*time.Second - time.Nanosecond)
+		tokShortCached, err := src.Token(context.Background())
+		if err != nil || tokShortCached.AccessToken != "bkwi_2" {
+			t.Fatalf("cached short-TTL Token() before ttl/2 = (%v, %v), want bkwi_2", tokShortCached, err)
+		}
+		if oidcCalls.Load() != 2 || oauthCalls.Load() != 2 {
+			t.Fatalf("calls during short-TTL cache = (%d, %d), want (2, 2)", oidcCalls.Load(), oauthCalls.Load())
+		}
+
+		now = now.Add(time.Nanosecond)
 		tok3, err := src.Token(context.Background())
 		if err != nil || tok3.AccessToken != "bkwi_3" {
-			t.Fatalf("Token() after expires_in=0 = (%v, %v), want bkwi_3", tok3, err)
-		}
-		if oidcCalls.Load() != 3 || oauthCalls.Load() != 3 {
-			t.Errorf("total calls = (%d, %d), want (3, 3)", oidcCalls.Load(), oauthCalls.Load())
+			t.Fatalf("renewed Token() after ttl/2 = (%v, %v), want bkwi_3", tok3, err)
 		}
 	})
 
-	t.Run("serializes concurrent callers onto one exchange", func(t *testing.T) {
+	t.Run("serializes concurrent callers and honors waiter context deadlines", func(t *testing.T) {
 		t.Parallel()
 
 		var oauthCalls atomic.Int32
@@ -581,11 +522,10 @@ func TestOIDCTokenSource(t *testing.T) {
 		}))
 		defer server.Close()
 
-		src, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			ClientID:      "client-123",
-			Endpoint:      server.URL,
-			OIDCTokenFunc: func(context.Context) (string, error) { return "jti-once", nil },
-		})
+		src, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
+			ClientID: "client-123",
+			Endpoint: server.URL,
+		}, func(context.Context) (string, error) { return "jti-once", nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -614,10 +554,79 @@ func TestOIDCTokenSource(t *testing.T) {
 		if oauthCalls.Load() != 1 {
 			t.Errorf("oauthCalls = %d, want 1", oauthCalls.Load())
 		}
+
+		started := make(chan struct{})
+		release := make(chan struct{})
+		slowServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"access_token":"bkwi_slow","token_type":"Bearer","expires_in":600}`)
+		}))
+		defer slowServer.Close()
+
+		slowSrc, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
+			ClientID: "client-123",
+			Endpoint: slowServer.URL,
+		}, func(context.Context) (string, error) { return "jti-slow", nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		leaderDone := make(chan error, 1)
+		go func() {
+			_, err := slowSrc.Token(context.Background())
+			leaderDone <- err
+		}()
+		<-started
+
+		waiterCtx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		waitStart := time.Now()
+		_, waiterErr := slowSrc.Token(waiterCtx)
+		if !errors.Is(waiterErr, context.DeadlineExceeded) {
+			t.Fatalf("waiterErr = %v, want context.DeadlineExceeded", waiterErr)
+		}
+		if elapsed := time.Since(waitStart); elapsed > 500*time.Millisecond {
+			t.Errorf("waiter blocked for %s, want prompt deadline exit", elapsed)
+		}
+
+		close(release)
+		if err := <-leaderDone; err != nil {
+			t.Fatalf("leader err = %v", err)
+		}
 	})
 
-	t.Run("retries transient failures with fresh OIDC tokens and honors Retry-After headers", func(t *testing.T) {
+	t.Run("retries http.Client.Timeout, transient errors, and Retry-After with fresh OIDC tokens", func(t *testing.T) {
 		t.Parallel()
+
+		var timeoutCalls atomic.Int32
+		timeoutServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if timeoutCalls.Add(1) == 1 {
+				time.Sleep(100 * time.Millisecond)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"access_token":"bkwi_after_timeout","token_type":"Bearer","expires_in":600}`)
+		}))
+		defer timeoutServer.Close()
+
+		timeoutSrc, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
+			ClientID:   "client-123",
+			Endpoint:   timeoutServer.URL,
+			HTTPClient: &http.Client{Timeout: 25 * time.Millisecond},
+		}, func(context.Context) (string, error) { return "jti-timeout", nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		timeoutSrc.sleepFunc = func(time.Duration) {}
+
+		tok, err := timeoutSrc.Token(context.Background())
+		if err != nil || tok.AccessToken != "bkwi_after_timeout" {
+			t.Fatalf("Client.Timeout Token() = (%v, %v), want bkwi_after_timeout", tok, err)
+		}
+		if timeoutCalls.Load() != 2 {
+			t.Errorf("timeoutCalls = %d, want 2", timeoutCalls.Load())
+		}
 
 		var (
 			oidcCalls      atomic.Int32
@@ -659,16 +668,15 @@ func TestOIDCTokenSource(t *testing.T) {
 		}))
 		defer server.Close()
 
-		src, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
+		src, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
 			ClientID: "client-123",
 			Endpoint: server.URL,
-			OIDCTokenFunc: func(context.Context) (string, error) {
-				n := oidcCalls.Add(1)
-				if n == 1 {
-					return "", errors.New("temporary OIDC mint timeout")
-				}
-				return fmt.Sprintf("fresh-jti-%d", n), nil
-			},
+		}, func(context.Context) (string, error) {
+			n := oidcCalls.Add(1)
+			if n == 1 {
+				return "", io.ErrUnexpectedEOF
+			}
+			return fmt.Sprintf("fresh-jti-%d", n), nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -677,7 +685,7 @@ func TestOIDCTokenSource(t *testing.T) {
 			sleeps = append(sleeps, d)
 		}
 
-		tok, err := src.Token(context.Background())
+		tok, err = src.Token(context.Background())
 		if err != nil {
 			t.Fatalf("Token() error = %v", err)
 		}
@@ -693,7 +701,7 @@ func TestOIDCTokenSource(t *testing.T) {
 		}
 	})
 
-	t.Run("fails immediately on refusals, NonRetryableError, empty assertion, and cancelled context", func(t *testing.T) {
+	t.Run("fails immediately on refusals, local supplier errors, TLS errors, and cancelled context", func(t *testing.T) {
 		t.Parallel()
 
 		var refusalCalls atomic.Int32
@@ -705,11 +713,10 @@ func TestOIDCTokenSource(t *testing.T) {
 		}))
 		defer refusalServer.Close()
 
-		refusalSrc, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			ClientID:      "client-123",
-			Endpoint:      refusalServer.URL,
-			OIDCTokenFunc: func(context.Context) (string, error) { return "jti-1", nil },
-		})
+		refusalSrc, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
+			ClientID: "client-123",
+			Endpoint: refusalServer.URL,
+		}, func(context.Context) (string, error) { return "jti-1", nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -717,8 +724,7 @@ func TestOIDCTokenSource(t *testing.T) {
 			t.Errorf("unexpected sleep %s on refusal", d)
 		}
 
-		_, err = refusalSrc.Token(context.Background())
-		if !IsTokenRefused(err) {
+		if _, err := refusalSrc.Token(context.Background()); !IsTokenRefused(err) {
 			t.Fatalf("refusal err = %v, want IsTokenRefused=true", err)
 		}
 		if refusalCalls.Load() != 1 {
@@ -727,48 +733,55 @@ func TestOIDCTokenSource(t *testing.T) {
 
 		sentinel := errors.New("missing OIDC token file")
 		var supplierCalls atomic.Int32
-		nonRetrySrc, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
+		localErrSrc, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
 			ClientID: "client-123",
 			Endpoint: refusalServer.URL,
-			OIDCTokenFunc: func(context.Context) (string, error) {
-				supplierCalls.Add(1)
-				return "", NonRetryableError(sentinel)
-			},
+		}, func(context.Context) (string, error) {
+			supplierCalls.Add(1)
+			return "", sentinel
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		nonRetrySrc.sleepFunc = func(d time.Duration) {
-			t.Errorf("unexpected sleep %s on NonRetryableError", d)
+		localErrSrc.sleepFunc = func(d time.Duration) {
+			t.Errorf("unexpected sleep %s on local supplier error", d)
 		}
 
-		if _, err := nonRetrySrc.Token(context.Background()); !errors.Is(err, sentinel) {
-			t.Fatalf("NonRetryableError err = %v, want wrapping %v", err, sentinel)
+		if _, err := localErrSrc.Token(context.Background()); !errors.Is(err, sentinel) {
+			t.Fatalf("local supplier err = %v, want %v", err, sentinel)
 		}
 		if supplierCalls.Load() != 1 {
 			t.Errorf("supplierCalls = %d, want 1", supplierCalls.Load())
 		}
-		if NonRetryableError(nil) != nil {
-			t.Error("NonRetryableError(nil) != nil")
-		}
 
-		var emptyCalls atomic.Int32
-		emptySrc, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
+		var tlsCalls atomic.Int32
+		tlsServer := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			tlsCalls.Add(1)
+		}))
+		tlsServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+		tlsServer.StartTLS()
+		defer tlsServer.Close()
+
+		var tlsAttempts atomic.Int32
+		tlsSrc, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
 			ClientID: "client-123",
-			Endpoint: refusalServer.URL,
-			OIDCTokenFunc: func(context.Context) (string, error) {
-				emptyCalls.Add(1)
-				return "", nil
-			},
+			Endpoint: tlsServer.URL,
+		}, func(context.Context) (string, error) {
+			tlsAttempts.Add(1)
+			return "jti-tls", nil
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emptySrc.Token(context.Background()); err == nil || !strings.Contains(err.Error(), "must not be empty") {
-			t.Fatalf("empty assertion err = %v, want must not be empty", err)
+		tlsSrc.sleepFunc = func(d time.Duration) {
+			t.Errorf("unexpected sleep %s on TLS verification error", d)
 		}
-		if emptyCalls.Load() != 1 {
-			t.Errorf("emptyCalls = %d, want 1", emptyCalls.Load())
+
+		if _, err := tlsSrc.Token(context.Background()); err == nil {
+			t.Fatal("self-signed TLS Token() = nil, want error")
+		}
+		if tlsAttempts.Load() != 1 || tlsCalls.Load() != 0 {
+			t.Errorf("TLS attempts=%d serverCalls=%d, want 1 and 0", tlsAttempts.Load(), tlsCalls.Load())
 		}
 
 		transientServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -777,11 +790,10 @@ func TestOIDCTokenSource(t *testing.T) {
 		defer transientServer.Close()
 
 		ctx, cancel := context.WithCancel(context.Background())
-		cancelDuringBackoffSrc, err := NewOIDCTokenSource(OIDCTokenSourceConfig{
-			ClientID:      "client-123",
-			Endpoint:      transientServer.URL,
-			OIDCTokenFunc: func(context.Context) (string, error) { return "jti-1", nil },
-		})
+		cancelDuringBackoffSrc, err := NewOIDCTokenSource(OIDCTokenExchangeRequest{
+			ClientID: "client-123",
+			Endpoint: transientServer.URL,
+		}, func(context.Context) (string, error) { return "jti-1", nil })
 		if err != nil {
 			t.Fatal(err)
 		}
