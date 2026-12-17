@@ -11,6 +11,68 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+func TestJobDiagnostics_ErrorItems(t *testing.T) {
+	t.Parallel()
+
+	raw := json.RawMessage(`[
+		{"record":{"id":"lint","state":"error","app":null},"log":null},
+		{"record":{"id":"tests","state":"error","app":"gotest","message":"Test failed"},
+		 "log":{"start_byte":12,"end_byte":95,"start":"limit","content":"FAIL TestWidget"},"future":9007199254740993}
+	]`)
+	d := JobDiagnostics{Errors: JobDiagnosticsUnsupported{Items: bytes.Clone(raw)}}
+	items, err := d.ErrorItems()
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, message := "gotest", "Test failed"
+	want := []JobDiagnosticsErrorItem{
+		{Record: JobDiagnosticsErrorRecord{ID: "lint", State: "error"}},
+		{
+			Record: JobDiagnosticsErrorRecord{ID: "tests", State: "error", App: &app, Message: &message},
+			Log:    &JobDiagnosticsErrorLog{StartByte: 12, EndByte: 95, Start: "limit", Content: "FAIL TestWidget"},
+		},
+	}
+	if diff := cmp.Diff(want, items); diff != "" {
+		t.Errorf("error items mismatch (-want +got):\n%s", diff)
+	}
+	if !bytes.Equal(d.Errors.Items, raw) {
+		t.Error("decoding changed the raw error evidence")
+	}
+}
+
+func TestJobDiagnostics_ErrorItemsAvailability(t *testing.T) {
+	t.Parallel()
+
+	kind := "auth"
+	for _, tt := range []struct {
+		name    string
+		items   json.RawMessage
+		want    []JobDiagnosticsErrorItem
+		wantErr bool
+	}{
+		{name: "omitted"},
+		{name: "unavailable", items: json.RawMessage(`null`)},
+		{name: "no reports", items: json.RawMessage(`[]`), want: []JobDiagnosticsErrorItem{}},
+		{
+			name:  "blocked on authentication",
+			items: json.RawMessage(`[{"record":{"id":"login","state":"blocked","kind":"auth","app":null},"log":{"start_byte":0,"end_byte":10,"start":"step","content":"Enter code"}}]`),
+			want: []JobDiagnosticsErrorItem{{
+				Record: JobDiagnosticsErrorRecord{ID: "login", State: "blocked", Kind: &kind},
+				Log:    &JobDiagnosticsErrorLog{EndByte: 10, Start: "step", Content: "Enter code"},
+			}},
+		},
+		{name: "invalid offset", items: json.RawMessage(`[{"log":{"end_byte":"bad"}}]`), wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := JobDiagnostics{Errors: JobDiagnosticsUnsupported{Items: tt.items}}
+			got, err := d.ErrorItems()
+			if (err != nil) != tt.wantErr || !cmp.Equal(got, tt.want) {
+				t.Errorf("ErrorItems() = %#v, %v; want %#v, wantErr %t", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestJobsService_GetJobDiagnosticsByOrg(t *testing.T) {
 	t.Parallel()
 
@@ -26,6 +88,9 @@ func TestJobsService_GetJobDiagnosticsByOrg(t *testing.T) {
 	}{
 		{name: "defaults"},
 		{name: "empty options", opt: &JobDiagnosticsOptions{}},
+		{name: "explicit errors", opt: &JobDiagnosticsOptions{Include: "auto,errors,guidance"}, query: "include=auto%2Cerrors%2Cguidance", overrides: map[string]json.RawMessage{
+			"errors": json.RawMessage(`{"items":null,"limitations":{"missing_scope":true}}`),
+		}},
 		{name: "includes", opt: &JobDiagnosticsOptions{Include: "events,dependencies,insights"}, query: "include=events%2Cdependencies%2Cinsights"},
 		{name: "automatic evidence without guidance", opt: &JobDiagnosticsOptions{Include: "auto"}, query: "include=auto"},
 		{name: "guidance with automatic and explicit evidence", opt: &JobDiagnosticsOptions{Include: "auto,events,guidance"}, query: "include=auto%2Cevents%2Cguidance", overrides: map[string]json.RawMessage{
