@@ -2,6 +2,7 @@ package buildkite
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -33,17 +34,42 @@ type ReleaseDeployableUpdate struct {
 	Name string `json:"name"`
 }
 
+// ReleaseDeployableType decides how a deployable's versions are identified.
+// It is set when the deployable is created and cannot change.
+type ReleaseDeployableType string
+
+const (
+	// ReleaseDeployableTypeGeneric versions are identified by a publisher-supplied
+	// Identifier. Use it for anything without its own type, such as Helm charts or frontend bundles.
+	ReleaseDeployableTypeGeneric ReleaseDeployableType = "generic"
+	// ReleaseDeployableTypeOCIImage versions are identified by the image's Digest.
+	ReleaseDeployableTypeOCIImage ReleaseDeployableType = "oci_image"
+)
+
 type ReleaseDeployableCreate struct {
-	Name string `json:"name"`
+	Name string                `json:"name"`
+	Type ReleaseDeployableType `json:"type"`
 }
 
+// ReleaseVersionPublish must name its deployable's Type. A generic version needs an
+// Identifier and an OCI image version needs a Digest; each is unique within the deployable.
 type ReleaseVersionPublish struct {
-	// Tag is a case-sensitive identifier, sent as supplied. It does
-	// not uniquely identify a publication or verify the deployable's contents.
+	Type ReleaseDeployableType `json:"type"`
+	// Identifier names a generic version. Derive it from the content, such as a hash
+	// of its files, so the same content always gets the same identifier.
+	Identifier string `json:"identifier,omitempty"`
+	// Digest names an OCI image version: the sha256 or sha512 digest of its image index or manifest.
+	Digest string `json:"digest,omitempty"`
+	// Tag is a case-sensitive label, sent as supplied. It does not
+	// uniquely identify a publication or verify the deployable's contents.
 	Tag string `json:"tag"`
 	// An unset SourceBuild uses the agent OIDC token's build, if any.
 	// Null[ReleaseReference]() explicitly records no source build.
-	SourceBuild  Optional[ReleaseReference] `json:"source_build,omitzero"`
+	SourceBuild Optional[ReleaseReference] `json:"source_build,omitzero"`
+	// SourceJob is the job that published, which must be in SourceBuild. It is recorded
+	// on the publication and not returned. When SourceJob and SourceBuild are both unset,
+	// the agent OIDC token's job is used, if any. Setting only SourceBuild records no job.
+	SourceJob    Optional[ReleaseReference] `json:"source_job,omitzero"`
 	SourceURL    Optional[string]           `json:"source_url,omitzero"`
 	PullRequests []ReleasePullRequest       `json:"pull_requests,omitempty"`
 }
@@ -178,13 +204,14 @@ type ReleaseDeployableSummary struct {
 }
 
 type ReleaseDeployable struct {
-	ID         string     `json:"id"`
-	GraphQLID  string     `json:"graphql_id,omitempty"`
-	Name       string     `json:"name"`
-	URL        string     `json:"url"`
-	IDURL      string     `json:"id_url"`
-	CreatedAt  *Timestamp `json:"created_at"`
-	ArchivedAt *Timestamp `json:"archived_at"`
+	ID         string                `json:"id"`
+	GraphQLID  string                `json:"graphql_id,omitempty"`
+	Name       string                `json:"name"`
+	Type       ReleaseDeployableType `json:"type"`
+	URL        string                `json:"url"`
+	IDURL      string                `json:"id_url"`
+	CreatedAt  *Timestamp            `json:"created_at"`
+	ArchivedAt *Timestamp            `json:"archived_at"`
 }
 
 // ReleaseReference is an organization-scoped build reference.
@@ -192,9 +219,14 @@ type ReleaseReference struct {
 	ID string `json:"id"`
 }
 
+// ReleaseDeployableVersion carries Identifier when Type is generic, and Digest when it is oci_image.
 type ReleaseDeployableVersion struct {
-	ID           string               `json:"id"`
-	GraphQLID    string               `json:"graphql_id,omitempty"`
+	ID        string                `json:"id"`
+	GraphQLID string                `json:"graphql_id,omitempty"`
+	Type      ReleaseDeployableType `json:"type"`
+	// Identifier is nil for generic versions published before deployables had types.
+	Identifier   *string              `json:"identifier,omitempty"`
+	Digest       *string              `json:"digest,omitempty"`
 	Tag          *string              `json:"tag"`
 	SourceURL    *string              `json:"source_url"`
 	SourceBuild  *ReleaseReference    `json:"source_build"`
@@ -206,6 +238,30 @@ type ReleaseDeployableVersion struct {
 	Yanked       bool                 `json:"yanked"`
 	YankedAt     *Timestamp           `json:"yanked_at"`
 	YankReason   *string              `json:"yank_reason"`
+	// Warnings is only set by PublishVersion, when the publish was recorded despite a problem.
+	Warnings []ReleasePublishWarning `json:"warnings,omitempty"`
+}
+
+// ReleasePublishWarningVersionYanked means the published Version is yanked.
+const ReleasePublishWarningVersionYanked = "version_yanked"
+
+// ReleasePublishWarning is a problem that didn't stop a publish from being recorded.
+type ReleasePublishWarning struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// MarshalJSON matches the API: generic versions always include identifier, null
+// for legacy versions, and OCI image versions include only digest.
+func (v ReleaseDeployableVersion) MarshalJSON() ([]byte, error) {
+	type version ReleaseDeployableVersion
+	if v.Type == ReleaseDeployableTypeGeneric {
+		return json.Marshal(struct {
+			version
+			Identifier *string `json:"identifier"`
+		}{version(v), v.Identifier})
+	}
+	return json.Marshal(version(v))
 }
 
 type ReleaseCreator struct {
@@ -383,9 +439,12 @@ func (s *ReleasesService) CreateDeployable(ctx context.Context, org string, inpu
 	return releasesRequest[ReleaseDeployable](ctx, s, http.MethodPost, org, "deployables", nil, input)
 }
 
-// PublishVersion creates a new publication (HTTP 201), even for repeated tags
-// or identical requests. An ambiguous failure must not be retried automatically:
-// another successful POST creates another Version. It does not upload content.
+// PublishVersion creates a Version (HTTP 201). If the deployable already has a Version
+// with the input's Identifier or Digest and Tag, it returns that Version unchanged
+// (HTTP 200), so a failed publish can be retried. Each accepted publish records its own
+// provenance. The same Identifier or Digest with a different Tag fails (HTTP 409).
+// Publishing a yanked Version again succeeds, with a warning in the result's Warnings.
+// It does not upload content.
 func (s *ReleasesService) PublishVersion(ctx context.Context, org string, deployable ReleaseDeployableRef, input ReleaseVersionPublish) (ReleaseDeployableVersion, *Response, error) {
 	path, err := deployable.path()
 	return releasesRequest[ReleaseDeployableVersion](ctx, s, http.MethodPost, org, path+"/versions", err, input)
