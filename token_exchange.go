@@ -122,6 +122,9 @@ func ExchangeOIDCToken(ctx context.Context, req OIDCTokenExchangeRequest) (*OAut
 
 	var tok OAuthToken
 	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, &retryableError{err: errors.New("could not decode OAuth token response")}
 	}
 	if tok.AccessToken == "" {

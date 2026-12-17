@@ -393,6 +393,31 @@ func TestExchangeOIDCTokenErrors(t *testing.T) {
 			t.Errorf("zero expires_in error = %v, want invalid expires_in error", err)
 		}
 	})
+
+	t.Run("returns the context error when cancelled while reading the body", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		httpClient := &http.Client{
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				cancel()
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"access_token":`)),
+					Request:    req,
+				}, nil
+			}),
+		}
+
+		_, err := ExchangeOIDCToken(ctx, OIDCTokenExchangeRequest{
+			ClientID:        "client-123",
+			ClientAssertion: "assertion",
+			HTTPClient:      httpClient,
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("err = %v, want context.Canceled", err)
+		}
+	})
 }
 
 func TestIsTokenRefused(t *testing.T) {
