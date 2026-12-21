@@ -21,7 +21,7 @@ const (
 func TestAgentTrustPoliciesService_CreateRequests(t *testing.T) {
 	t.Parallel()
 
-	required := AgentTrustPolicyCreate{Name: "CI", OIDCIssuer: "https://issuer.example.com", OIDCSubject: "repo:acme/*"}
+	required := AgentTrustPolicyCreate{Name: "CI", OIDCIssuer: "https://issuer.example.com", OIDCSubject: "repo:acme/deploy:environment:production"}
 	for _, tt := range []struct {
 		name  string
 		input func(*AgentTrustPolicyCreate)
@@ -30,34 +30,32 @@ func TestAgentTrustPoliciesService_CreateRequests(t *testing.T) {
 		{
 			name:  "server defaults",
 			input: func(*AgentTrustPolicyCreate) {},
-			want:  `{"name":"CI","oidc_issuer":"https://issuer.example.com","oidc_subject":"repo:acme/*"}`,
+			want:  `{"name":"CI","oidc_issuer":"https://issuer.example.com","oidc_subject":"repo:acme/deploy:environment:production"}`,
 		},
 		{
 			name: "every field",
 			input: func(c *AgentTrustPolicyCreate) {
-				c.OIDCClaims = Some(map[string]any{"repository_owner_id": "123"})
-				c.OIDCClaimConditions = Some(`claims.ref == "refs/heads/main"`)
+				c.OIDCClaimConditions = Some(`claims.repository_owner_id == "123" && claims.ref == "refs/heads/main"`)
 				c.Permissions = Some([]string{"run_jobs"})
 				c.AllowedIPAddresses = Some("192.0.2.0/24")
 				c.AllowAllQueues = Some(false)
 				c.AllowedQueueIDs = Some([]string{testTrustPolicyQueueID})
 				c.Enabled = Some(false)
 			},
-			want: `{"name":"CI","oidc_issuer":"https://issuer.example.com","oidc_subject":"repo:acme/*",
-				"oidc_claims":{"repository_owner_id":"123"},"oidc_claim_conditions":"claims.ref == \"refs/heads/main\"",
+			want: `{"name":"CI","oidc_issuer":"https://issuer.example.com","oidc_subject":"repo:acme/deploy:environment:production",
+				"oidc_claim_conditions":"claims.repository_owner_id == \"123\" && claims.ref == \"refs/heads/main\"",
 				"permissions":["run_jobs"],"allowed_ip_addresses":"192.0.2.0/24",
 				"allow_all_queues":false,"allowed_queue_ids":["` + testTrustPolicyQueueID + `"],"enabled":false}`,
 		},
 		{
 			name: "explicit empty values",
 			input: func(c *AgentTrustPolicyCreate) {
-				c.OIDCClaims = Some(map[string]any{})
 				c.Permissions = Some([]string{})
 				c.AllowAllQueues = Some(false)
 				c.AllowedQueueIDs = Some([]string{})
 			},
-			want: `{"name":"CI","oidc_issuer":"https://issuer.example.com","oidc_subject":"repo:acme/*",
-				"oidc_claims":{},"permissions":[],"allow_all_queues":false,"allowed_queue_ids":[]}`,
+			want: `{"name":"CI","oidc_issuer":"https://issuer.example.com","oidc_subject":"repo:acme/deploy:environment:production",
+				"permissions":[],"allow_all_queues":false,"allowed_queue_ids":[]}`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -106,9 +104,9 @@ func TestAgentTrustPoliciesService_UpdateRequests(t *testing.T) {
 			want:  `{"allowed_ip_addresses":null,"oidc_claim_conditions":null}`,
 		},
 		{
-			name:  "remove all permissions and claims",
-			input: AgentTrustPolicyUpdate{Permissions: Some([]string{}), OIDCClaims: Some(map[string]any{})},
-			want:  `{"permissions":[],"oidc_claims":{}}`,
+			name:  "remove all permissions",
+			input: AgentTrustPolicyUpdate{Permissions: Some([]string{})},
+			want:  `{"permissions":[]}`,
 		},
 		{
 			name:  "restrict to queues",
@@ -163,7 +161,6 @@ func TestAgentTrustPoliciesService_Get(t *testing.T) {
 			"oidc_audience": "urn:buildkite:agent:organization:org-uuid:trust-policy:`+testTrustPolicyID+`",
 			"oidc_issuer": "https://token.actions.githubusercontent.com",
 			"oidc_subject": "repo:acme/deploy:environment:production",
-			"oidc_claims": {"repository_owner_id": "123456", "runner_environment": ["github-hosted"]},
 			"oidc_claim_conditions": "claims.ref == \"refs/heads/main\"",
 			"permissions": ["run_jobs"],
 			"allowed_ip_addresses": null,
@@ -200,7 +197,6 @@ func TestAgentTrustPoliciesService_Get(t *testing.T) {
 		OIDCAudience:        "urn:buildkite:agent:organization:org-uuid:trust-policy:" + testTrustPolicyID,
 		OIDCIssuer:          "https://token.actions.githubusercontent.com",
 		OIDCSubject:         "repo:acme/deploy:environment:production",
-		OIDCClaims:          map[string]any{"repository_owner_id": "123456", "runner_environment": []any{"github-hosted"}},
 		OIDCClaimConditions: &conditions,
 		Permissions:         []string{"run_jobs"},
 		AllowAllQueues:      false,

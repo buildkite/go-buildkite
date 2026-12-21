@@ -24,12 +24,11 @@ type AgentTrustPolicy struct {
 	ClusterURL string `json:"cluster_url,omitempty"`
 	// OIDCAudience is the audience agents must request in their OIDC token. The
 	// server derives it from the policy, so it can't be set.
-	OIDCAudience        string         `json:"oidc_audience,omitempty"`
-	OIDCIssuer          string         `json:"oidc_issuer,omitempty"`
-	OIDCSubject         string         `json:"oidc_subject,omitempty"`
-	OIDCClaims          map[string]any `json:"oidc_claims,omitempty"`
-	OIDCClaimConditions *string        `json:"oidc_claim_conditions,omitempty"`
-	Permissions         []string       `json:"permissions,omitempty"`
+	OIDCAudience        string   `json:"oidc_audience,omitempty"`
+	OIDCIssuer          string   `json:"oidc_issuer,omitempty"`
+	OIDCSubject         string   `json:"oidc_subject,omitempty"`
+	OIDCClaimConditions *string  `json:"oidc_claim_conditions,omitempty"`
+	Permissions         []string `json:"permissions,omitempty"`
 	// AllowedIPAddresses is a space-separated list of CIDR ranges. Nil means
 	// agents can register from any IP address.
 	AllowedIPAddresses *string                     `json:"allowed_ip_addresses,omitempty"`
@@ -58,16 +57,14 @@ type AgentTrustPolicySigningKeys struct {
 }
 
 // AgentTrustPolicyCreate represents the request body for creating an agent
-// trust policy. Omitted fields take the server defaults: no claims or claim
+// trust policy. Omitted fields take the server defaults: no claim
 // conditions, no permissions, any IP address, all queues, and enabled.
 // Creating fetches the issuer's signing keys and fails with a 422 if it can't.
 type AgentTrustPolicyCreate struct {
 	Name        string `json:"name"`
 	OIDCIssuer  string `json:"oidc_issuer"`
 	OIDCSubject string `json:"oidc_subject"`
-	// OIDCClaims are exact claim values the token must carry.
-	OIDCClaims Optional[map[string]any] `json:"oidc_claims,omitzero"`
-	// OIDCClaimConditions is an expression the token's claims must satisfy.
+	// OIDCClaimConditions is a CEL expression the token's claims must satisfy.
 	OIDCClaimConditions Optional[string] `json:"oidc_claim_conditions,omitzero"`
 	// Permissions lists agent actions. Nil slices encode as null, not [].
 	Permissions Optional[[]string] `json:"permissions,omitzero"`
@@ -86,11 +83,10 @@ type AgentTrustPolicyCreate struct {
 // trust policy. Omitted fields are unchanged. Use Null[string]() to clear
 // OIDCClaimConditions or AllowedIPAddresses.
 type AgentTrustPolicyUpdate struct {
-	Name                Optional[string]         `json:"name,omitzero"`
-	OIDCIssuer          Optional[string]         `json:"oidc_issuer,omitzero"`
-	OIDCSubject         Optional[string]         `json:"oidc_subject,omitzero"`
-	OIDCClaims          Optional[map[string]any] `json:"oidc_claims,omitzero"`
-	OIDCClaimConditions Optional[string]         `json:"oidc_claim_conditions,omitzero"`
+	Name                Optional[string] `json:"name,omitzero"`
+	OIDCIssuer          Optional[string] `json:"oidc_issuer,omitzero"`
+	OIDCSubject         Optional[string] `json:"oidc_subject,omitzero"`
+	OIDCClaimConditions Optional[string] `json:"oidc_claim_conditions,omitzero"`
 	// Permissions replaces the policy's permissions. Use Some([]string{}) to
 	// remove them all; nil slices encode as null, not [].
 	Permissions        Optional[[]string] `json:"permissions,omitzero"`

@@ -167,6 +167,9 @@ queued. Poll `ClusterTokens.List` with `IncludeRevoked`, or
 register in a cluster without a cluster token. `List` uses cursor pagination;
 follow `Links.Next.ToOptions()` for the next page.
 
+Set `OIDCSubject` to the exact subject of the token. Use `OIDCClaimConditions`
+for additional checks using CEL, such as `claims.repository_owner_id == "123"`.
+
 `AgentTrustPolicyUpdate` only sends the fields you set. `Null[string]()` clears
 `AllowedIPAddresses` (any IP) or `OIDCClaimConditions`. Queue IDs sent without
 `AllowAllQueues` restrict the policy to those queues, and `AllowAllQueues:
