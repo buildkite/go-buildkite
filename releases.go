@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// ReleasesService manages Releases Resources, their observations and statuses,
+// ReleasesService manages Releases Resources, observations, statuses, dashboards,
 // and the deployable catalog. Deployables are distinct from job artifacts.
 type ReleasesService struct {
 	client *Client
@@ -133,10 +133,28 @@ type ReleasesResourceObservationListOptions struct {
 	Type       string `url:"type,omitempty"`
 }
 
+// ReleasesResourceListOptions matches all supplied filters. Set at most one
+// of Deployable (exact name) or DeployableID (UUID).
 type ReleasesResourceListOptions struct {
 	ReleasesListOptions
+	Query        string `url:"q,omitempty"`        // Case-insensitive substring of the name.
+	Archived     *bool  `url:"archived,omitempty"` // nil includes both active and archived Resources.
+	Deployable   string `url:"deployable,omitempty"`
+	DeployableID string `url:"deployable_id,omitempty"`
 	// Label matches all supplied label pairs on the Resource.
 	Label ReleaseLabelFilters `url:"label,omitempty"`
+}
+
+type ReleasesDeployableListOptions struct {
+	ReleasesListOptions
+	Query    string                `url:"q,omitempty"`        // Case-insensitive substring of the name.
+	Archived *bool                 `url:"archived,omitempty"` // nil includes both active and archived Deployables.
+	Type     ReleaseDeployableType `url:"type,omitempty"`
+}
+
+type ReleasesDashboardListOptions struct {
+	ReleasesListOptions
+	Query string `url:"q,omitempty"` // Case-insensitive substring of the name.
 }
 
 type ReleaseLabelFilters map[string]string
@@ -156,7 +174,7 @@ type ReleasesPage[T any] struct {
 type ReleasePageLink string
 
 // ToOptions extracts cursor pagination options from a Releases link.
-// Retain any resource-specific filters when applying these options.
+// Replace only the embedded ReleasesListOptions to retain the list filters.
 func (l ReleasePageLink) ToOptions() (*ReleasesListOptions, error) {
 	u, err := url.Parse(string(l))
 	if err != nil {
@@ -195,6 +213,38 @@ type ReleaseResource struct {
 	IDURL      string                   `json:"id_url"`
 	CreatedAt  *Timestamp               `json:"created_at"`
 	ArchivedAt *Timestamp               `json:"archived_at"`
+}
+
+type ReleaseDashboard struct {
+	ID        string                           `json:"id"`
+	Name      string                           `json:"name"`
+	Layout    ReleaseDashboardLayout           `json:"layout"`
+	Filters   []ReleaseDashboardLabelCondition `json:"filters"`
+	URL       string                           `json:"url"`
+	WebURL    string                           `json:"web_url"`
+	CreatedAt *Timestamp                       `json:"created_at"`
+	UpdatedAt *Timestamp                       `json:"updated_at"`
+}
+
+type ReleaseDashboardLayout struct {
+	Rows    [][]string                        `json:"rows"`
+	Widgets map[string]ReleaseDashboardWidget `json:"widgets"`
+}
+
+type ReleaseDashboardWidget struct {
+	Type         string                           `json:"type"`
+	Span         int                              `json:"span"`
+	Title        string                           `json:"title,omitempty"`
+	Labels       []ReleaseDashboardLabelCondition `json:"labels"`
+	DeployableID string                           `json:"deployable_id,omitempty"`
+	Window       string                           `json:"window,omitempty"`
+	GroupBy      string                           `json:"group_by,omitempty"`
+}
+
+type ReleaseDashboardLabelCondition struct {
+	Key      string   `json:"key"`
+	Operator string   `json:"operator"`
+	Values   []string `json:"values,omitempty"`
 }
 
 type ReleaseDeployableSummary struct {
@@ -369,9 +419,18 @@ func releasesRequest[T any](ctx context.Context, s *ReleasesService, method, org
 	return result, resp, nil
 }
 
-// ListResources returns the organization's Resources, including archived ones.
+// ListResources includes archived Resources by default.
 func (s *ReleasesService) ListResources(ctx context.Context, org string, opt *ReleasesResourceListOptions) (ReleasesPage[ReleaseResource], *Response, error) {
-	return releasesRead[ReleasesPage[ReleaseResource]](ctx, s, org, "releases/resources", nil, opt)
+	var err error
+	if opt != nil && opt.Deployable != "" && opt.DeployableID != "" {
+		err = fmt.Errorf("resource list accepts at most one of deployable or deployable ID")
+	}
+	return releasesRead[ReleasesPage[ReleaseResource]](ctx, s, org, "releases/resources", err, opt)
+}
+
+// ListDashboards returns the organization's dashboards, newest first.
+func (s *ReleasesService) ListDashboards(ctx context.Context, org string, opt *ReleasesDashboardListOptions) (ReleasesPage[ReleaseDashboard], *Response, error) {
+	return releasesRead[ReleasesPage[ReleaseDashboard]](ctx, s, org, "dashboards", nil, opt)
 }
 
 func (s *ReleasesService) GetResource(ctx context.Context, org string, ref ReleaseResourceRef) (ReleaseResource, *Response, error) {
@@ -396,7 +455,13 @@ func (s *ReleasesService) ListResourceObservations(ctx context.Context, org stri
 	return releasesRead[ReleasesPage[ReleaseResourceObservation]](ctx, s, org, "releases/observations", err, opt)
 }
 
+// ListDeployables lists all Deployables. Use ListDeployablesWithOptions to filter them.
 func (s *ReleasesService) ListDeployables(ctx context.Context, org string, opt *ReleasesListOptions) (ReleasesPage[ReleaseDeployable], *Response, error) {
+	return releasesRead[ReleasesPage[ReleaseDeployable]](ctx, s, org, "deployables", nil, opt)
+}
+
+// ListDeployablesWithOptions filters Deployables by name, archive state, and type.
+func (s *ReleasesService) ListDeployablesWithOptions(ctx context.Context, org string, opt *ReleasesDeployableListOptions) (ReleasesPage[ReleaseDeployable], *Response, error) {
 	return releasesRead[ReleasesPage[ReleaseDeployable]](ctx, s, org, "deployables", nil, opt)
 }
 
