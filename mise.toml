@@ -6,7 +6,7 @@ lockfile = true
 
 [tools]
 go = "1.27.4"
-golangci-lint = "2.15.0"
+golangci-lint = "2.16.0"
 lefthook = "2.2.2"
 
 [tasks.format]
