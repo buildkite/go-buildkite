@@ -146,6 +146,50 @@ func TestReleasesService_ListDashboards(t *testing.T) {
 	assertJSONEqual(t, string(must(json.Marshal(got))), page)
 }
 
+func TestReleasesService_DashboardByID(t *testing.T) {
+	t.Parallel()
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+	const path = "/v2/organizations/acme/dashboards"
+	const byID = path + "/by-id/" + releaseTestID
+	const dashboard = `{"id":"` + releaseTestID + `","name":"East","layout":{"rows":[],"widgets":{}},"filters":[]}`
+	server.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+		assertRequestJSON(t, r, `{"name":"East"}`)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = fmt.Fprint(w, dashboard)
+	})
+	server.HandleFunc("GET "+byID, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, dashboard)
+	})
+	server.HandleFunc("PATCH "+byID, func(w http.ResponseWriter, r *http.Request) {
+		assertRequestJSON(t, r, `{"layout":{"rows":[],"widgets":{}},"filters":[]}`)
+		_, _ = fmt.Fprint(w, dashboard)
+	})
+	server.HandleFunc("DELETE "+byID, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	ctx := context.Background()
+	created, _, err := client.Releases.CreateDashboard(ctx, "acme", ReleaseDashboardCreate{Name: "East"})
+	if err != nil || created.ID != releaseTestID {
+		t.Fatalf("created=%+v, error=%v", created, err)
+	}
+	ref := ReleaseDashboardRef{ID: created.ID}
+	got, _, err := client.Releases.GetDashboard(ctx, "acme", ref)
+	if err != nil || got.Name != "East" {
+		t.Fatalf("dashboard=%+v, error=%v", got, err)
+	}
+	updated, _, err := client.Releases.UpdateDashboard(ctx, "acme", ref, ReleaseDashboardUpdate{
+		Layout: &got.Layout, Filters: Some([]ReleaseDashboardLabelCondition{}),
+	})
+	if err != nil || updated.Filters == nil {
+		t.Fatalf("updated=%+v, error=%v", updated, err)
+	}
+	resp, err := client.Releases.DeleteDashboard(ctx, "acme", ref)
+	if err != nil || resp == nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("response=%v, error=%v", resp, err)
+	}
+}
+
 func TestReleasesService_GetResource(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -802,6 +846,17 @@ func TestReleasesService_InvalidSelectors(t *testing.T) {
 		name string
 		call func(*ReleasesService) (any, *Response, error)
 	}{
+		{name: "label missing selector", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.GetLabel(ctx, "acme", ReleaseLabelRef{})
+		}},
+		{name: "label conflicting selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			resp, err := s.DeleteLabel(ctx, "acme", ReleaseLabelRef{Key: "region", ID: releaseTestID})
+			return nil, resp, err
+		}},
+		{name: "dashboard missing ID", call: func(s *ReleasesService) (any, *Response, error) {
+			resp, err := s.DeleteDashboard(ctx, "acme", ReleaseDashboardRef{})
+			return nil, resp, err
+		}},
 		{name: "resource missing selector", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.GetResource(ctx, "acme", ReleaseResourceRef{})
 		}},

@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// ReleasesService manages Releases Resources, observations, statuses, dashboards,
-// and the deployable catalog. Deployables are distinct from job artifacts.
+// ReleasesService manages Resources, observations, statuses, label definitions,
+// dashboards, and the deployable catalog. Deployables are distinct from job artifacts.
 type ReleasesService struct {
 	client *Client
 }
@@ -215,6 +215,25 @@ type ReleaseResource struct {
 	ArchivedAt *Timestamp               `json:"archived_at"`
 }
 
+// ReleaseDashboardRef selects a dashboard by ID. Names are not path selectors.
+type ReleaseDashboardRef struct {
+	ID string `json:"id"`
+}
+
+type ReleaseDashboardCreate struct {
+	Name    string                           `json:"name"`
+	Layout  *ReleaseDashboardLayout          `json:"layout,omitempty"`
+	Filters []ReleaseDashboardLabelCondition `json:"filters,omitempty"`
+}
+
+// ReleaseDashboardUpdate replaces the entire layout or filter list when supplied.
+// Use Some([]ReleaseDashboardLabelCondition{}) to clear the saved filters.
+type ReleaseDashboardUpdate struct {
+	Name    Optional[string]                           `json:"name,omitzero"`
+	Layout  *ReleaseDashboardLayout                    `json:"layout,omitempty"`
+	Filters Optional[[]ReleaseDashboardLabelCondition] `json:"filters,omitzero"`
+}
+
 type ReleaseDashboard struct {
 	ID        string                           `json:"id"`
 	Name      string                           `json:"name"`
@@ -381,6 +400,13 @@ func (r ReleaseDeployableRef) path() (string, error) {
 	return "deployables/" + releaseSegment(r.Name), nil
 }
 
+func (r ReleaseDashboardRef) path() (string, error) {
+	if r.ID == "" {
+		return "", fmt.Errorf("dashboard requires an ID")
+	}
+	return "dashboards/by-id/" + releaseSegment(r.ID), nil
+}
+
 func (r ReleaseVersionRef) path() (string, error) {
 	if r.ID == "" {
 		return "", fmt.Errorf("version requires an ID")
@@ -411,6 +437,10 @@ func releasesRequest[T any](ctx context.Context, s *ReleasesService, method, org
 	// escaped segments here without changing other services' URL behavior.
 	escapedPath, _, _ := strings.Cut(u, "?")
 	req.URL.RawPath = strings.TrimSuffix(s.client.BaseURL.EscapedPath(), "/") + "/" + escapedPath
+	if method == http.MethodDelete {
+		resp, err := s.client.Do(req, nil)
+		return zero, resp, err
+	}
 	var result T
 	resp, err := s.client.Do(req, &result)
 	if err != nil {
@@ -431,6 +461,26 @@ func (s *ReleasesService) ListResources(ctx context.Context, org string, opt *Re
 // ListDashboards returns the organization's dashboards, newest first.
 func (s *ReleasesService) ListDashboards(ctx context.Context, org string, opt *ReleasesDashboardListOptions) (ReleasesPage[ReleaseDashboard], *Response, error) {
 	return releasesRead[ReleasesPage[ReleaseDashboard]](ctx, s, org, "dashboards", nil, opt)
+}
+
+func (s *ReleasesService) CreateDashboard(ctx context.Context, org string, input ReleaseDashboardCreate) (ReleaseDashboard, *Response, error) {
+	return releasesRequest[ReleaseDashboard](ctx, s, http.MethodPost, org, "dashboards", nil, input)
+}
+
+func (s *ReleasesService) GetDashboard(ctx context.Context, org string, ref ReleaseDashboardRef) (ReleaseDashboard, *Response, error) {
+	path, err := ref.path()
+	return releasesRead[ReleaseDashboard](ctx, s, org, path, err, nil)
+}
+
+func (s *ReleasesService) UpdateDashboard(ctx context.Context, org string, ref ReleaseDashboardRef, input ReleaseDashboardUpdate) (ReleaseDashboard, *Response, error) {
+	path, err := ref.path()
+	return releasesRequest[ReleaseDashboard](ctx, s, http.MethodPatch, org, path, err, input)
+}
+
+func (s *ReleasesService) DeleteDashboard(ctx context.Context, org string, ref ReleaseDashboardRef) (*Response, error) {
+	path, err := ref.path()
+	_, resp, err := releasesRequest[struct{}](ctx, s, http.MethodDelete, org, path, err, nil)
+	return resp, err
 }
 
 func (s *ReleasesService) GetResource(ctx context.Context, org string, ref ReleaseResourceRef) (ReleaseResource, *Response, error) {
