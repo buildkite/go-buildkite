@@ -85,11 +85,18 @@ func TestReleasesService_ListResources(t *testing.T) {
 	t.Cleanup(teardown)
 	server.HandleFunc("/v2/organizations/acme/releases/resources", func(w http.ResponseWriter, r *http.Request) {
 		testMethod(t, r, http.MethodGet)
-		testFormValues(t, r, values{"after": "opaque+cursor/=", "per_page": "25", "label[region]": "au +", "label[empty]": ""})
+		testFormValues(t, r, values{
+			"after": "opaque+cursor/=", "per_page": "25", "label[region]": "au +", "label[empty]": "",
+			"q": "blue%_+", "archived": "false", "deployable": "service",
+		})
 		_, _ = fmt.Fprint(w, releaseTestPage(releaseResourceJSON))
 	})
+	archived := false
 	got, _, err := client.Releases.ListResources(context.Background(), "acme", &ReleasesResourceListOptions{
 		ReleasesListOptions: ReleasesListOptions{After: "opaque+cursor/=", PerPage: 25},
+		Query:               "blue%_+",
+		Archived:            &archived,
+		Deployable:          "service",
 		Label:               ReleaseLabelFilters{"region": "au +", "empty": ""},
 	})
 	if err != nil {
@@ -97,6 +104,90 @@ func TestReleasesService_ListResources(t *testing.T) {
 	}
 	want := ReleasesPage[ReleaseResource]{Items: []ReleaseResource{releaseResource}, Links: releaseLinks}
 	assertReleaseResponse(t, got, want, releaseTestPage(releaseResourceJSON))
+}
+
+func TestReleasesService_ListResourcesByDeployableID(t *testing.T) {
+	t.Parallel()
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+	server.HandleFunc("/v2/organizations/acme/releases/resources", func(w http.ResponseWriter, r *http.Request) {
+		testFormValues(t, r, values{"deployable_id": releaseTestID})
+		_, _ = fmt.Fprint(w, releaseTestPage(""))
+	})
+	_, _, err := client.Releases.ListResources(context.Background(), "acme", &ReleasesResourceListOptions{DeployableID: releaseTestID})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReleasesService_ListDashboards(t *testing.T) {
+	t.Parallel()
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+	page := releaseTestPage(`{
+		"id":"dashboard-id","name":"East & West",
+		"layout":{"rows":[["widget-id"]],"widgets":{"widget-id":{"type":"resources","span":2,"labels":[]}}},
+		"filters":[{"key":"region","operator":"is","values":["east","west"]}],
+		"url":"https://api.example/dashboard","web_url":"https://example.com/dashboard",
+		"created_at":"2026-09-20T01:02:03Z","updated_at":"2026-09-21T01:02:03Z"
+	}`)
+	server.HandleFunc("/v2/organizations/acme/dashboards", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, http.MethodGet)
+		testFormValues(t, r, values{"q": "East & West", "before": "prior+cursor", "per_page": "7"})
+		_, _ = fmt.Fprint(w, page)
+	})
+	got, _, err := client.Releases.ListDashboards(context.Background(), "acme", &ReleasesDashboardListOptions{
+		ReleasesListOptions: ReleasesListOptions{Before: "prior+cursor", PerPage: 7},
+		Query:               "East & West",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, string(must(json.Marshal(got))), page)
+}
+
+func TestReleasesService_DashboardByID(t *testing.T) {
+	t.Parallel()
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+	const path = "/v2/organizations/acme/dashboards"
+	const byID = path + "/by-id/" + releaseTestID
+	const dashboard = `{"id":"` + releaseTestID + `","name":"East","layout":{"rows":[],"widgets":{}},"filters":[]}`
+	server.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+		assertRequestJSON(t, r, `{"name":"East"}`)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = fmt.Fprint(w, dashboard)
+	})
+	server.HandleFunc("GET "+byID, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, dashboard)
+	})
+	server.HandleFunc("PATCH "+byID, func(w http.ResponseWriter, r *http.Request) {
+		assertRequestJSON(t, r, `{"layout":{"rows":[],"widgets":{}},"filters":[]}`)
+		_, _ = fmt.Fprint(w, dashboard)
+	})
+	server.HandleFunc("DELETE "+byID, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	ctx := context.Background()
+	created, _, err := client.Releases.CreateDashboard(ctx, "acme", ReleaseDashboardCreate{Name: "East"})
+	if err != nil || created.ID != releaseTestID {
+		t.Fatalf("created=%+v, error=%v", created, err)
+	}
+	ref := ReleaseDashboardRef{ID: created.ID}
+	got, _, err := client.Releases.GetDashboard(ctx, "acme", ref)
+	if err != nil || got.Name != "East" {
+		t.Fatalf("dashboard=%+v, error=%v", got, err)
+	}
+	updated, _, err := client.Releases.UpdateDashboard(ctx, "acme", ref, ReleaseDashboardUpdate{
+		Layout: &got.Layout, Filters: Some([]ReleaseDashboardLabelCondition{}),
+	})
+	if err != nil || updated.Filters == nil {
+		t.Fatalf("updated=%+v, error=%v", updated, err)
+	}
+	resp, err := client.Releases.DeleteDashboard(ctx, "acme", ref)
+	if err != nil || resp == nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("response=%v, error=%v", resp, err)
+	}
 }
 
 func TestReleasesService_GetResource(t *testing.T) {
@@ -336,6 +427,43 @@ func TestReleasesService_ListDeployables(t *testing.T) {
 	}
 	want := ReleasesPage[ReleaseDeployable]{Items: []ReleaseDeployable{releaseDeployable}, Links: releaseLinks}
 	assertReleaseResponse(t, got, want, releaseTestPage(releaseDeployableJSON))
+}
+
+func TestReleasesService_ListDeployablesWithOptions(t *testing.T) {
+	t.Parallel()
+	active, archived := false, true
+	for _, tt := range []struct {
+		name     string
+		archived *bool
+		want     string
+	}{
+		{"both", nil, ""},
+		{"active", &active, "false"},
+		{"archived", &archived, "true"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server, client, teardown := newMockServerAndClient(t)
+			t.Cleanup(teardown)
+			server.HandleFunc("/v2/organizations/acme/deployables", func(w http.ResponseWriter, r *http.Request) {
+				testMethod(t, r, http.MethodGet)
+				want := values{"q": "api+", "type": "oci_image", "after": "next+cursor"}
+				if tt.want != "" {
+					want["archived"] = tt.want
+				}
+				testFormValues(t, r, want)
+				_, _ = fmt.Fprint(w, releaseTestPage(""))
+			})
+			_, _, err := client.Releases.ListDeployablesWithOptions(context.Background(), "acme", &ReleasesDeployableListOptions{
+				ReleasesListOptions: ReleasesListOptions{After: "next+cursor"},
+				Query:               "api+",
+				Archived:            tt.archived,
+				Type:                ReleaseDeployableTypeOCIImage,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
 
 func TestReleasesService_GetDeployable(t *testing.T) {
@@ -718,6 +846,17 @@ func TestReleasesService_InvalidSelectors(t *testing.T) {
 		name string
 		call func(*ReleasesService) (any, *Response, error)
 	}{
+		{name: "label missing selector", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.GetLabel(ctx, "acme", ReleaseLabelRef{})
+		}},
+		{name: "label conflicting selectors", call: func(s *ReleasesService) (any, *Response, error) {
+			resp, err := s.DeleteLabel(ctx, "acme", ReleaseLabelRef{Key: "region", ID: releaseTestID})
+			return nil, resp, err
+		}},
+		{name: "dashboard missing ID", call: func(s *ReleasesService) (any, *Response, error) {
+			resp, err := s.DeleteDashboard(ctx, "acme", ReleaseDashboardRef{})
+			return nil, resp, err
+		}},
 		{name: "resource missing selector", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.GetResource(ctx, "acme", ReleaseResourceRef{})
 		}},
@@ -738,6 +877,9 @@ func TestReleasesService_InvalidSelectors(t *testing.T) {
 		}},
 		{name: "observation conflicting resource selectors", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.AppendResourceObservations(ctx, "acme", []ReleaseResourceObservationCreate{{EventID: releaseTestID, Type: ReleaseResourceVersionObserved, Resource: "east", ResourceID: releaseTestID, VersionID: releaseTestID}})
+		}},
+		{name: "resource list conflicting deployable filters", call: func(s *ReleasesService) (any, *Response, error) {
+			return s.ListResources(ctx, "acme", &ReleasesResourceListOptions{Deployable: "api", DeployableID: releaseTestID})
 		}},
 		{name: "observation history conflicting resource filters", call: func(s *ReleasesService) (any, *Response, error) {
 			return s.ListResourceObservations(ctx, "acme", &ReleasesResourceObservationListOptions{Resource: "east", ResourceID: releaseTestID})
