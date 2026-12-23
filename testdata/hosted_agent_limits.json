@@ -1,0 +1,16 @@
+{
+  "status": "available",
+  "observed_at": "2026-12-22T10:15:30.000Z",
+  "source": "plan_with_overrides",
+  "limits": {"concurrency": 0, "vcpus": 32, "memory_gb": 40, "vcpu_minutes": null},
+  "unset_limits": ["vcpu_minutes"],
+  "platform_limits": {
+    "linux_amd64": {"concurrency": null, "vcpus": 20, "memory_gb": 40, "vcpu_minutes": 2000},
+    "linux_arm64": {"concurrency": 3, "vcpus": 8, "memory_gb": 30, "vcpu_minutes": 0}
+  },
+  "allowed_instance_shapes": ["LINUX_AMD64_2X4", "LINUX_ARM64_4X16"],
+  "daily_usage": {
+    "hosted_jobs": "https://api.buildkite.com/v2/organizations/example/usages/hosted_jobs",
+    "hosted_concurrent_agents": "https://api.buildkite.com/v2/organizations/example/usages/hosted_concurrent_agents"
+  }
+}
