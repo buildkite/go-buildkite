@@ -306,9 +306,33 @@ new concurrency-context REST endpoint.
 
 # Releasing
 
-1. Generate a changelog using [ghch](https://github.com/Songmu/ghch): `ghch --format=markdown --next-version=v<next-version-number>`, and update it in `CHANGELOG.md`
-3. Commit the changelog
-4. Create a release using GitHub CLI: `gh release create`, ensuring you update the release notes with the new CHANGELOG.md content
+Merging a reviewed release PR into `main` authorizes publication. There is no manual tagging or release unblock step.
+
+1. Generate release notes with [ghch](https://github.com/Songmu/ghch): `ghch --format=markdown --next-version=v<next-version-number>`.
+2. Add the new stable `v5.x.y` section at the top of `CHANGELOG.md` and review its contents. Do not edit `version.go`; it reads the version from Go module build info.
+3. Open a PR to `main` titled `release: v5.x.y` with the `release` label. Buildkite validates the title, label, version order, and changelog notes. If you edit the title or labels after CI starts, rerun the Buildkite build.
+4. Merge the PR with a merge commit or squash merge. Do not use a multi-commit rebase merge, because publication checks the PR merge commit.
+5. After merge, the `go-buildkite-release` pipeline verifies the merge-time PR title and `release` label, runs lint and tests, creates the `v5.x.y` tag, and publishes the new `CHANGELOG.md` section as the GitHub Release notes. Post-merge title or label edits do not change authorization.
+
+If publication fails, retry the `Publish release` job in the same Buildkite build. Retries resume if the tag already points to that commit, skip already-published releases, and never move an existing tag.
+
+## Buildkite release setup
+
+The dedicated `go-buildkite-release` pipeline loads `.buildkite/pipeline.release.yml` and runs only on `main` push webhooks. Keep the publishing token off the cluster that runs PR builds.
+
+Before enabling the `main` push trigger on `go-buildkite-release`:
+
+1. Merge `.buildkite/pipeline.release.yml` and require approval after the last push on `main`.
+2. Create the `GO_BUILDKITE_RELEASE_TOKEN` secret in the release pipeline's cluster. Use a GitHub token scoped to `buildkite/go-buildkite` with Contents write access.
+3. Restrict `GO_BUILDKITE_RELEASE_TOKEN` with an agent access policy that allows only `main` webhook builds of `go-buildkite-release`:
+
+```yaml
+- pipeline_id: "<go-buildkite-release pipeline ID>"
+  build_branch: "main"
+  build_source: "webhook"
+```
+
+The release step uses read-only `MISE_GITHUB_TOKEN` (with pull request read access) to inspect PR metadata and event history. It requests `GO_BUILDKITE_RELEASE_TOKEN` only after authorization, changelog validation, lint, tests, and tag checks pass.
 
 # License
 
