@@ -104,7 +104,15 @@ func TestTestRunsService_Get(t *testing.T) {
 				"created_at": "2023-05-20T10:25:50.264Z",
 				"state": "finished",
 				"result": "failed",
-				"build_id": "0191bd22-3c60-7a96-aa84-e173e79bb7f5"
+				"build_id": "0191bd22-3c60-7a96-aa84-e173e79bb7f5",
+				"executions_count": 6,
+				"executions_count_by_result": {
+					"passed": 2,
+					"failed": 1,
+					"skipped": 1,
+					"pending": 1,
+					"unknown": 1
+				}
 			}`)
 	})
 
@@ -120,15 +128,23 @@ func TestTestRunsService_Get(t *testing.T) {
 	}
 
 	want := TestRun{
-		ID:        "3c90a8ad-8e86-4e78-87b4-acae5e808de4",
-		URL:       "https://api.buildkite.com/v2/analytics/organizations/my-great-org/suites/suite-example/runs/3c90a8ad-8e86-4e78-87b4-acae5e808de4",
-		WebURL:    "https://buildkite.com/organizations/my-great-org/analytics/suites/suite-example/runs/3c90a8ad-8e86-4e78-87b4-acae5e808de4",
-		Branch:    "main",
-		CommitSHA: "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
-		CreatedAt: NewTimestamp(parsedTime),
-		State:     "finished",
-		Result:    "failed",
-		BuildID:   "0191bd22-3c60-7a96-aa84-e173e79bb7f5",
+		ID:              "3c90a8ad-8e86-4e78-87b4-acae5e808de4",
+		URL:             "https://api.buildkite.com/v2/analytics/organizations/my-great-org/suites/suite-example/runs/3c90a8ad-8e86-4e78-87b4-acae5e808de4",
+		WebURL:          "https://buildkite.com/organizations/my-great-org/analytics/suites/suite-example/runs/3c90a8ad-8e86-4e78-87b4-acae5e808de4",
+		Branch:          "main",
+		CommitSHA:       "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
+		CreatedAt:       NewTimestamp(parsedTime),
+		State:           "finished",
+		Result:          "failed",
+		BuildID:         "0191bd22-3c60-7a96-aa84-e173e79bb7f5",
+		ExecutionsCount: 6,
+		ExecutionsCountByResult: map[string]int{
+			"passed":  2,
+			"failed":  1,
+			"skipped": 1,
+			"pending": 1,
+			"unknown": 1,
+		},
 	}
 
 	if diff := cmp.Diff(run, want); diff != "" {
