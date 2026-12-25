@@ -323,7 +323,7 @@ func (bs *BuildsService) List(ctx context.Context, opt *BuildsListOptions) ([]Bu
 	return builds, resp, err
 }
 
-// ListByOrg lists the builds within the specified orginisation.
+// ListByOrg lists the builds within the specified organization.
 //
 // buildkite API docs: https://buildkite.com/docs/api/builds#list-builds-for-an-organization
 func (bs *BuildsService) ListByOrg(ctx context.Context, org string, opt *BuildsListOptions) ([]Build, *Response, error) {

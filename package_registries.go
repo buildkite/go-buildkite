@@ -138,7 +138,7 @@ func (rs *PackageRegistriesService) Get(ctx context.Context, organizationSlug, r
 	return pr, resp, err
 }
 
-// List retrieves a list of package all package registries for an organization
+// List retrieves a list of all package registries for an organization
 func (rs *PackageRegistriesService) List(ctx context.Context, organizationSlug string) ([]PackageRegistry, *Response, error) {
 	u := fmt.Sprintf("v2/packages/organizations/%s/registries", organizationSlug)
 	req, err := rs.client.NewRequest(ctx, "GET", u, nil)
