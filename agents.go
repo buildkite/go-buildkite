@@ -68,7 +68,7 @@ type AgentListOptions struct {
 	ListOptions
 }
 
-// List the agents for a given orginisation.
+// List the agents for a given organization.
 //
 // buildkite API docs: https://buildkite.com/docs/api/agents#list-agents
 func (as *AgentsService) List(ctx context.Context, org string, opt *AgentListOptions) ([]Agent, *Response, error) {
