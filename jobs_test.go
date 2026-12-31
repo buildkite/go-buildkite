@@ -403,6 +403,35 @@ func TestJobsService_UnblockJob(t *testing.T) {
 	}
 }
 
+func TestJobsService_UnblockJob_SendsFieldsOnlyInBody(t *testing.T) {
+	t.Parallel()
+
+	server, client, teardown := newMockServerAndClient(t)
+	t.Cleanup(teardown)
+
+	input := JobUnblockOptions{Fields: map[string]string{"release-notes": "private value"}}
+
+	server.HandleFunc("/v2/organizations/my-great-org/pipelines/sup-keith/builds/awesome-build/jobs/awesome-job-id/unblock", func(w http.ResponseWriter, r *http.Request) {
+		testMethod(t, r, "PUT")
+		if r.URL.RawQuery != "" {
+			t.Errorf("query = %q, want empty", r.URL.RawQuery)
+		}
+
+		var got JobUnblockOptions
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Errorf("decoding request body: %v", err)
+		}
+		if diff := cmp.Diff(got, input); diff != "" {
+			t.Errorf("request body diff: (-got +want)\n%s", diff)
+		}
+		_, _ = fmt.Fprint(w, `{"id": "awesome-job-id", "state": "unblocked"}`)
+	})
+
+	if _, _, err := client.Jobs.UnblockJob(context.Background(), "my-great-org", "sup-keith", "awesome-build", "awesome-job-id", &input); err != nil {
+		t.Errorf("UnblockJob returned error: %v", err)
+	}
+}
+
 func TestJobsService_RetryJob(t *testing.T) {
 	t.Parallel()
 
