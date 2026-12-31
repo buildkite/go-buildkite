@@ -1,3 +1,26 @@
+## [v5.44.0](https://github.com/buildkite/go-buildkite/compare/v5.43.0...v5.44.0) (2026-12-31)
+
+An escaped slash (`%2F`) in a request path now stays escaped. Previously the client decoded it into a path separator, so an escaped identifier could reach a different endpoint. Callers that pass `%2F` to `NewRequest` and rely on it becoming `/` need updates.
+
+`Jobs.UnblockJob` now sends field values only in the request body. Previously it also included them in the URL query. `TeamSuites.Create` now posts to the documented `/suites` endpoint instead of `/suite`.
+
+`ValidatePayload` now returns an error for a malformed `X-Buildkite-Signature` header that previously caused a panic.
+
+`TestRun` now includes `ExecutionsCount` and `ExecutionsCountByResult`. As a result, `TestRun` is no longer comparable. Code that compares it with `==` or uses it as a map key no longer compiles.
+
+The Releases API interfaces are in preview. This release adds methods to manage label definitions and dashboards, and filters for listing resources, deployables and dashboards.
+
+- Add execution counts to Test Engine runs [#481](https://github.com/buildkite/go-buildkite/pull/481) ([catkins](https://github.com/catkins))
+- Return an error instead of panicking on malformed webhook signatures [#423](https://github.com/buildkite/go-buildkite/pull/423) ([RaphaelFakhri](https://github.com/RaphaelFakhri))
+- Keep escaped slashes in request paths [#487](https://github.com/buildkite/go-buildkite/pull/487) ([mcncl](https://github.com/mcncl))
+- Fix the path used to add a suite to a team [#486](https://github.com/buildkite/go-buildkite/pull/486) ([mcncl](https://github.com/mcncl))
+- Send unblock fields only in the request body [#485](https://github.com/buildkite/go-buildkite/pull/485) ([mcncl](https://github.com/mcncl))
+- Manage Releases labels and dashboards and filter lists before pagination [#483](https://github.com/buildkite/go-buildkite/pull/483) ([js-murph](https://github.com/js-murph))
+
+## [v5.43.0](https://github.com/buildkite/go-buildkite/compare/v5.42.0...v5.43.0) (2026-12-21)
+
+- Remove OIDCClaims from preview agent trust policies (currently in private preview) [#472](https://github.com/buildkite/go-buildkite/pull/472) ([moskyb](https://github.com/moskyb))
+
 ## [v5.42.0](https://github.com/buildkite/go-buildkite/compare/v5.41.0...v5.42.0) (2026-12-17)
 
 `JobDiagnostics.ErrorItems()` decodes the error reports and log excerpt returned by `include=errors`. Callers can still access the raw JSON through `Errors.Items`.
