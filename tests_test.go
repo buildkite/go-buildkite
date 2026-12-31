@@ -664,11 +664,6 @@ func TestTestsService_ListByState_ServerError(t *testing.T) {
 // redirect the request to a different endpoint. Unescaped, a trailing "#"
 // truncates the path at that point: a Skip reaches the Enable endpoint, a List
 // reaches the suite endpoint, and a Get reaches a different test.
-//
-// Escaping makes the value inert, not verbatim: resolveURL decodes "%2F" back
-// to a separator, so an escaped slash arrives as extra path segments rather
-// than as one literal segment. Either way no route matches and the API 404s,
-// which is why the expectations below are the paths this client really sends.
 func TestTestsService_PathInjection(t *testing.T) {
 	t.Parallel()
 
@@ -684,10 +679,7 @@ func TestTestsService_PathInjection(t *testing.T) {
 				_, _, err := c.Tests.Skip(context.Background(), "my-great-org", "suite-example", "b3abe2e9/enable#")
 				return err
 			},
-			// The escaped slash decodes back to a separator, but the "#" stays
-			// escaped and the action stays "skip" — no route matches, so the API
-			// 404s instead of enabling the test.
-			wantPath: "/v2/analytics/organizations/my-great-org/suites/suite-example/tests/b3abe2e9/enable%23/skip",
+			wantPath: "/v2/analytics/organizations/my-great-org/suites/suite-example/tests/b3abe2e9%2Fenable%23/skip",
 			body:     "{}",
 		},
 		{

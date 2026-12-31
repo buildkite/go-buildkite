@@ -216,6 +216,18 @@ func TestClient_resolveURL(t *testing.T) {
 			relPath:     "",
 			expectedURL: "https://proxy.example.com/api/",
 		},
+		{
+			name:        "escaped separator in a segment",
+			baseURL:     "https://proxy.example.com/api/",
+			relPath:     "v2/organizations/my%2Forg/pipelines?branch=a%2Fb",
+			expectedURL: "https://proxy.example.com/api/v2/organizations/my%2Forg/pipelines?branch=a%2Fb",
+		},
+		{
+			name:        "escaped separator in the base URL",
+			baseURL:     "https://proxy.example.com/a%2Fb/",
+			relPath:     "v2/organizations/myorg/pipelines",
+			expectedURL: "https://proxy.example.com/a%2Fb/v2/organizations/myorg/pipelines",
+		},
 		// Query parameters and fragments
 		{
 			name:        "relative path with query parameters",

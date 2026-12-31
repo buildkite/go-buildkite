@@ -433,10 +433,6 @@ func releasesRequest[T any](ctx context.Context, s *ReleasesService, method, org
 	if err != nil {
 		return zero, nil, err
 	}
-	// NewRequest's legacy relative URL resolver discards RawPath. Restore
-	// escaped segments here without changing other services' URL behavior.
-	escapedPath, _, _ := strings.Cut(u, "?")
-	req.URL.RawPath = strings.TrimSuffix(s.client.BaseURL.EscapedPath(), "/") + "/" + escapedPath
 	if method == http.MethodDelete {
 		resp, err := s.client.Do(req, nil)
 		return zero, resp, err

@@ -291,14 +291,12 @@ func (c *Client) resolveURL(relPath string) (*url.URL, error) {
 	// Create a copy of the base URL
 	result := *c.BaseURL
 
-	// Extract just the path part from the relative URL for path combination
-	basePath := strings.TrimSuffix(c.BaseURL.Path, "/")
-	cleanRelPath := strings.TrimPrefix(rel.Path, "/")
-
-	if basePath == "" {
-		result.Path = "/" + cleanRelPath
-	} else {
-		result.Path = basePath + "/" + cleanRelPath
+	// Combine the escaped paths so that an escaped "/" in an identifier stays
+	// part of its segment instead of becoming a separator.
+	result.RawPath = strings.TrimSuffix(c.BaseURL.EscapedPath(), "/") + "/" + strings.TrimPrefix(rel.EscapedPath(), "/")
+	result.Path, err = url.PathUnescape(result.RawPath)
+	if err != nil {
+		return nil, err
 	}
 
 	// Preserve query parameters and fragment from the relative URL
