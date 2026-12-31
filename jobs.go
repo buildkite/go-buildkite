@@ -353,10 +353,6 @@ func (js *JobsService) GetJobConcurrencyByOrg(ctx context.Context, org, jobID st
 // buildkite API docs: https://buildkite.com/docs/apis/rest-api/jobs#unblock-a-job
 func (js *JobsService) UnblockJob(ctx context.Context, org string, pipeline string, buildNumber string, jobID string, opt *JobUnblockOptions) (Job, *Response, error) {
 	u := fmt.Sprintf("v2/organizations/%s/pipelines/%s/builds/%s/jobs/%s/unblock", org, pipeline, buildNumber, jobID)
-	u, err := addOptions(u, opt)
-	if err != nil {
-		return Job{}, nil, err
-	}
 
 	if opt == nil {
 		opt = &JobUnblockOptions{}
