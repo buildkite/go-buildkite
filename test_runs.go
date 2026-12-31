@@ -23,6 +23,14 @@ type TestRun struct {
 	State     string     `json:"state,omitempty"`
 	Result    string     `json:"result,omitempty"`
 	BuildID   string     `json:"build_id,omitempty"`
+
+	// ExecutionsCount is the number of executions in the run.
+	ExecutionsCount int `json:"executions_count"`
+
+	// ExecutionsCountByResult contains execution counts grouped by result.
+	// Passed and failed are always present; skipped, pending, and unknown are
+	// present only when non-zero.
+	ExecutionsCountByResult map[string]int `json:"executions_count_by_result"`
 }
 
 type FailureExpanded struct {
