@@ -3,6 +3,7 @@ package buildkite
 import (
 	"context"
 	"fmt"
+	"net/url"
 )
 
 // OrganizationsService handles communication with the organization related
@@ -73,4 +74,49 @@ func (os *OrganizationsService) Get(ctx context.Context, slug string) (Organizat
 	}
 
 	return organization, resp, err
+}
+
+// HostedAgentLimits reports effective policy limits, not live usage or remaining
+// capacity. When Status is "not_applicable", only ObservedAt is also populated.
+type HostedAgentLimits struct {
+	Status                string                            `json:"status"`
+	ObservedAt            *Timestamp                        `json:"observed_at"`
+	Source                string                            `json:"source,omitempty"`
+	Limits                *HostedAgentLimitValues           `json:"limits,omitempty"`
+	UnsetLimits           []string                          `json:"unset_limits,omitzero"`
+	PlatformLimits        map[string]HostedAgentLimitValues `json:"platform_limits,omitempty"`
+	AllowedInstanceShapes []string                          `json:"allowed_instance_shapes,omitzero"`
+	DailyUsage            *HostedAgentDailyUsageLinks       `json:"daily_usage,omitempty"`
+}
+
+// HostedAgentLimitValues applies to an organization or one of its platforms.
+// A nil value means the limit is unknown or unset. Zero is an explicit limit.
+type HostedAgentLimitValues struct {
+	Concurrency *int `json:"concurrency"`
+	VCPUs       *int `json:"vcpus"`
+	MemoryGB    *int `json:"memory_gb"`
+	VCPUMinutes *int `json:"vcpu_minutes"`
+}
+
+// HostedAgentDailyUsageLinks points to historical usage for hosted agents.
+type HostedAgentDailyUsageLinks struct {
+	HostedJobs             string `json:"hosted_jobs"`
+	HostedConcurrentAgents string `json:"hosted_concurrent_agents"`
+}
+
+// GetHostedAgentLimits fetches an organization's hosted agent limits and allowed
+// instance shapes. The token requires the read_usages scope.
+func (os *OrganizationsService) GetHostedAgentLimits(ctx context.Context, slug string) (HostedAgentLimits, *Response, error) {
+	u := fmt.Sprintf("v2/organizations/%s/hosted-agent-limits", url.PathEscape(slug))
+	req, err := os.client.NewRequest(ctx, "GET", u, nil)
+	if err != nil {
+		return HostedAgentLimits{}, nil, err
+	}
+
+	var limits HostedAgentLimits
+	resp, err := os.client.Do(req, &limits)
+	if err != nil {
+		return HostedAgentLimits{}, resp, err
+	}
+	return limits, resp, nil
 }
