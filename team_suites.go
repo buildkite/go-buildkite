@@ -75,7 +75,7 @@ func (tss *TeamSuitesService) Get(ctx context.Context, org string, teamID string
 }
 
 func (tss *TeamSuitesService) Create(ctx context.Context, org string, teamID string, cts CreateTeamSuites) (TeamSuites, *Response, error) {
-	u := fmt.Sprintf("v2/organizations/%s/teams/%s/suite", org, teamID)
+	u := fmt.Sprintf("v2/organizations/%s/teams/%s/suites", org, teamID)
 
 	req, err := tss.client.NewRequest(ctx, "POST", u, cts)
 	if err != nil {

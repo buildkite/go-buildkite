@@ -111,7 +111,7 @@ func TestTeamSuitesService_Create(t *testing.T) {
 		AccessLevel: []string{"read", "edit"},
 	}
 
-	server.HandleFunc("/v2/organizations/testorg/teams/c6fa9b07-efeb-4aea-b5ad-c4aa01e91038/suite", func(w http.ResponseWriter, r *http.Request) {
+	server.HandleFunc("/v2/organizations/testorg/teams/c6fa9b07-efeb-4aea-b5ad-c4aa01e91038/suites", func(w http.ResponseWriter, r *http.Request) {
 		var v CreateTeamSuites
 		err := json.NewDecoder(r.Body).Decode(&v)
 		if err != nil {
